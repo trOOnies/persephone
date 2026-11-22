@@ -346,6 +346,13 @@ main:focus { outline: none; }
   padding: 48px 16px;
 }
 .empty h2 { color: var(--ink-soft); }
+
+/* After Save and Exit: only the logo and the farewell. */
+.is-closed .topbar, .is-closed .site-footer, .is-closed .skip-link { display: none; }
+.is-closed main { display: grid; place-items: center; min-height: 100dvh; padding-block: 0; }
+.farewell { text-align: center; color: var(--ink-muted); padding: 16px; }
+.farewell .brand-mark { width: 96px; height: 96px; margin-bottom: 8px; }
+.farewell h2 { color: var(--ink-soft); }
 .empty .btn { margin: 4px; }
 
 .page-head {

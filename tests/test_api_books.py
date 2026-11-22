@@ -313,3 +313,19 @@ def test_copies_drive_ownership(client, add_book):
     client.delete(f"/api/copies/{copy['id']}")
     gone = client.get(f"/api/books/{book['id']}").json()
     assert (gone["ownership"], gone["status"]) == (None, None)
+
+
+def test_book_url_for_reading_online(client):
+    url = "https://archiveofourown.org/works/123"
+    created = client.post(
+        "/api/books", json={"title": "A Fanfic", "tags": ["fanfic"], "url": url}
+    )
+    assert created.status_code == 201, created.text
+    book = created.json()
+    assert book["url"] == url
+    assert book["tags"] == ["fanfic"]
+
+    bad = client.patch(f"/api/books/{book['id']}", json={"url": "javascript:alert(1)"})
+    assert bad.status_code == 422
+    cleared = client.patch(f"/api/books/{book['id']}", json={"url": ""})
+    assert cleared.json()["url"] is None

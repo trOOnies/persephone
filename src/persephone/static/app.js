@@ -79,6 +79,7 @@ function icon(name) {
     download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     upload: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
     return: '<path d="M9 14l-4-4 4-4"/><path d="M5 10h9a5 5 0 0 1 0 10h-2"/>',
+    external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   };
   return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
 }
@@ -913,6 +914,7 @@ function renderBookDetail(book) {
             ${icon("heart")} ${book.favorite ? "Favorite" : "Add to favorites"}
           </button>
           <button type="button" class="btn" data-key="edit" data-action="edit-book">${icon("edit")} Edit</button>
+          ${book.url ? `<a class="btn btn-secondary" href="${esc(book.url)}" target="_blank" rel="noopener noreferrer">${icon("external")} Read online</a>` : ""}
         </div>
       </aside>
 
@@ -1162,7 +1164,7 @@ async function openBookDialog(book = null) {
   $("#isbn-lookup").hidden = !state.config.openlibrary;
   setIsbnHint(state.config.openlibrary ? "Type an ISBN and look it up to fill in the details." : "");
   if (book) {
-    for (const name of ["isbn", "title", "subtitle", "series", "series_index", "publisher", "published_year", "pages", "language", "original_title", "original_language", "original_year", "translator", "cover_url", "description"]) {
+    for (const name of ["isbn", "title", "subtitle", "series", "series_index", "publisher", "published_year", "pages", "language", "original_title", "original_language", "original_year", "translator", "url", "cover_url", "description"]) {
       bookForm.elements[name].value = book[name] ?? "";
     }
     bookForm.elements.authors.value = book.authors.join(", ");
@@ -1234,6 +1236,7 @@ function bookPayload(isNew) {
     original_language: els.original_language.value.trim() || null,
     original_year: numberOrNull(els.original_year.value),
     translator: els.translator.value.trim() || null,
+    url: els.url.value.trim() || null,
     cover_url: els.cover_url.value.trim() || null,
     description: els.description.value.trim() || null,
   };
@@ -2010,11 +2013,14 @@ async function saveAndExit() {
     toast(error.message, { error: true });
     return;
   }
-  for (const button of document.querySelectorAll(".topbar button")) button.disabled = true;
   setTitle("Closed");
+  // Only the logo and the farewell are left: the navbar and footer lead nowhere now.
+  const logo = $(".brand-mark").outerHTML;
+  document.body.classList.add("is-closed");
   view.dataset.view = "closed";
   view.innerHTML = `
-    <div class="empty">
+    <div class="farewell">
+      ${logo}
       <h2>See you soon</h2>
       <p>Persephone has stopped and your library is saved. If this tab stays open, you can close it.</p>
     </div>`;

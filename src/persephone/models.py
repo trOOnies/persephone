@@ -115,6 +115,8 @@ class Book(Base):
     original_language: Mapped[str | None] = mapped_column(String(50))
     original_year: Mapped[int | None] = mapped_column(Integer)
     translator: Mapped[str | None] = mapped_column(String(255))
+    # Where to read it online, for books that are free on the web (fanfics, mostly).
+    url: Mapped[str | None] = mapped_column(String(1000))
 
     # Personal data
     status: Mapped[str | None] = mapped_column(String(20), index=True)  # None: not chosen yet

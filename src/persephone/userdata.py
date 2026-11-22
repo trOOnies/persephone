@@ -59,6 +59,7 @@ _BOOK_KEYS = (
     "original_language",
     "original_year",
     "translator",
+    "url",
     "tags",
     "status",
     "rating",

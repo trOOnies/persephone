@@ -125,7 +125,8 @@ Put your files in `info/` (git-ignored, as it holds personal data):
 
   Books take the same field names as the CSV columns below, plus
   `original_title`, `original_language`, `original_year` and `translator` for
-  translations and later editions. A book with no
+  translations and later editions, and `url` for books you can read for free
+  online (fanfics, say). A book with no
   `copies` is on the wishlist. A book that names an author or publisher id
   missing from `authors.yaml` / `publishers.yaml` is reported and skipped.
   Author and publisher details fill in empty fields only, like book details;
@@ -138,7 +139,7 @@ Put your files in `info/` (git-ignored, as it holds personal data):
   matched loosely, in English or Spanish: `title`, `author(s)`, `isbn`,
   `publisher`, `year`, `pages`, `language`, `description`, `cover`, `series`,
   `series_index`, `original_title`, `original_language`, `original_year`,
-  `translator`, `status`, `rating`, `favorite`, `tags`/`genres`, `started`,
+  `translator`, `url`/`link`, `status`, `rating`, `favorite`, `tags`/`genres`, `started`,
   `finished`/`date read`, `review`/`notes`, `owner`, `format`, `location`,
   `owned`/`copies` (a number or yes/no). Separate several authors or tags with `;`.
 - **JSON**: a list of objects with the same field names, or a Persephone backup.

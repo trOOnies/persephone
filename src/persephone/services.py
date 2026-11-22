@@ -51,6 +51,7 @@ CATALOG_FIELDS = (
     "original_language",
     "original_year",
     "translator",
+    "url",
 )
 AUTHOR_FIELDS = ("gender", "origin", "year_born", "year_deceased")
 PUBLISHER_FIELDS = ("origin", "year_created", "year_closed")

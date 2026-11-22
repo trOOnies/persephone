@@ -140,6 +140,9 @@ class _BookFields(BaseModel):
     original_language: OptStr = Field(default=None, max_length=50)
     original_year: int | None = Field(default=None, ge=-3000, le=3000)
     translator: OptStr = Field(default=None, max_length=255)
+    url: OptStr = Field(
+        default=None, max_length=1000, description="Where to read it online, if it is free"
+    )
     rating: float | None = None
     started_on: dt.date | None = None
     finished_on: dt.date | None = None
@@ -160,6 +163,13 @@ class _BookFields(BaseModel):
     def _check_cover_url(cls, value: str | None) -> str | None:
         if value is not None and not value.startswith(("http://", "https://", "/")):
             raise ValueError("cover_url must be an http(s) URL")
+        return value
+
+    @field_validator("url")
+    @classmethod
+    def _check_url(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith(("http://", "https://")):
+            raise ValueError("url must be an http(s) URL")
         return value
 
     @model_validator(mode="after")
@@ -247,6 +257,7 @@ class BookOut(BaseModel):
     original_language: str | None
     original_year: int | None
     translator: str | None
+    url: str | None
     status: Status | None
     rating: float | None
     favorite: bool
