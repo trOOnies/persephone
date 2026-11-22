@@ -317,9 +317,7 @@ def test_copies_drive_ownership(client, add_book):
 
 def test_book_url_for_reading_online(client):
     url = "https://archiveofourown.org/works/123"
-    created = client.post(
-        "/api/books", json={"title": "A Fanfic", "tags": ["fanfic"], "url": url}
-    )
+    created = client.post("/api/books", json={"title": "A Fanfic", "tags": ["fanfic"], "url": url})
     assert created.status_code == 201, created.text
     book = created.json()
     assert book["url"] == url

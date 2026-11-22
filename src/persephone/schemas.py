@@ -240,6 +240,7 @@ class BookOut(BaseModel):
     title: str
     subtitle: str | None
     authors: list[str]
+    author_ids: list[int] = Field(description="Ids of ``authors``, in the same order")
     tags: list[str] = Field(validation_alias="tag_names")
     isbn: str | None
     publisher: str | None
@@ -295,24 +296,76 @@ def _check_years(first: int | None, last: int | None, what: str) -> None:
         raise ValueError(what)
 
 
-class AuthorDetails(BaseModel):
+def _split_languages(value: Any) -> Any:
+    """Languages come as a list, or as one ``,``/``;``-separated string (CSV, YAML)."""
+    return value.replace(";", ",").split(",") if isinstance(value, str) else value
+
+
+def _clean_languages(values: list[str] | None) -> list[str] | None:
+    if values is None:
+        return None
+    cleaned = _clean_names(values)
+    if len("; ".join(cleaned)) > 500:
+        raise ValueError("too many languages")
+    return cleaned
+
+
+Languages = Annotated[list[str], BeforeValidator(_split_languages)]
+
+
+class _AuthorFields(BaseModel):
+    gender: OptStr = Field(default=None, max_length=50)
+    origin: OptStr = Field(
+        default=None, max_length=100, description="Nationality: country or region"
+    )
+    languages: Languages = Field(default_factory=list, description="The languages they write in")
+    year_born: Year = None
+    year_deceased: Year = None
+    description: OptStr = None
+
+    @field_validator("languages")
+    @classmethod
+    def _languages(cls, value: list[str] | None) -> list[str] | None:
+        return _clean_languages(value)
+
+
+def _strip_spaces(value: Any) -> Any:
+    return " ".join(value.split()) if isinstance(value, str) else value
+
+
+class AuthorDetails(_AuthorFields):
     """What Persephone knows about an author, besides their books."""
 
     name: str = Field(min_length=1, max_length=255)
-    gender: OptStr = Field(default=None, max_length=50)
-    origin: OptStr = Field(default=None, max_length=100, description="Country or region")
-    year_born: Year = None
-    year_deceased: Year = None
 
     @field_validator("name", mode="before")
     @classmethod
     def _strip_name(cls, value: Any) -> Any:
-        return " ".join(value.split()) if isinstance(value, str) else value
+        return _strip_spaces(value)
 
     @model_validator(mode="after")
     def _check_dates(self):
         _check_years(self.year_born, self.year_deceased, "year_deceased cannot be before year_born")
         return self
+
+
+class AuthorUpdate(_AuthorFields):
+    """Partial update: only the fields that are sent are changed."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    languages: Languages | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip_name(cls, value: Any) -> Any:
+        return _strip_spaces(value)
+
+    @field_validator("name", "languages")
+    @classmethod
+    def _not_null(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("cannot be empty")
+        return value
 
 
 class PublisherDetails(BaseModel):
@@ -337,7 +390,15 @@ class PublisherDetails(BaseModel):
 
 
 class AuthorOut(AuthorDetails):
-    count: int
+    id: int
+    count: int = Field(description="Number of books")
+    photo: str | None = Field(default=None, description="URL of the square photo")
+    age: int | None = Field(
+        default=None, description="Age now, or at death; from years, so maybe one year off"
+    )
+    genres: list[str] = Field(
+        default_factory=list, description="The most common tags of their books"
+    )
 
 
 class PublisherOut(PublisherDetails):

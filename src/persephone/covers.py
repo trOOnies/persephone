@@ -97,7 +97,7 @@ def unavailable(book: Book, settings: Settings) -> bool:
     return source is not None and book.cover_source == source and not book.cover_file
 
 
-def _image_type(content_type: str, data: bytes) -> str | None:
+def image_type(content_type: str, data: bytes) -> str | None:
     """The image's extension, trusting the bytes over the server's content type."""
     signatures = {
         b"\xff\xd8\xff": ".jpg",
@@ -159,7 +159,7 @@ def download(book: Book, settings: Settings, fetch: Fetcher = fetch_image) -> bo
         _store(book, None, source)
         return False
     content_type, data = found
-    extension = _image_type(content_type, data)
+    extension = image_type(content_type, data)
     if extension is None or len(data) < 100:
         raise CoverError(f"{source}: not an image ({content_type})")
 

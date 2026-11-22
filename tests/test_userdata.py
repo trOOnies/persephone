@@ -190,8 +190,10 @@ def test_author_and_publisher_details_round_trip(add_book, session, tmp_path):
             name="jorge luis borges",
             gender="male",
             origin="Argentina",
+            languages="Spanish; English",
             year_born=1899,
             year_deceased=1986,
+            description="Labyrinths and mirrors.",
         ),
     )
     assert not services.merge_author_details(session, AuthorDetails(name="Nobody", gender="x"))
@@ -207,8 +209,10 @@ def test_author_and_publisher_details_round_trip(add_book, session, tmp_path):
             "name": "Jorge Luis Borges",
             "gender": "male",
             "origin": "Argentina",
+            "languages": ["Spanish", "English"],
             "year_born": 1899,
             "year_deceased": 1986,
+            "description": "Labyrinths and mirrors.",
         },
     ]  # Ovid has no details, so is left out
     assert payload["publishers"] == [

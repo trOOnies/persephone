@@ -149,11 +149,11 @@ def test_download_all_reports_errors_and_cleans_up(sessions, tmp_path):
 
 
 def test_image_type_trusts_the_bytes():
-    assert covers._image_type("text/plain", PNG) == ".png"
-    assert covers._image_type("application/octet-stream", b"RIFF1234WEBPVP8 ") == ".webp"
-    assert covers._image_type("image/avif", b"\0\0\0\x1cftypavif") == ".avif"
-    assert covers._image_type("image/webp", b"????") == ".webp"
-    assert covers._image_type("text/html", b"<html>") is None
+    assert covers.image_type("text/plain", PNG) == ".png"
+    assert covers.image_type("application/octet-stream", b"RIFF1234WEBPVP8 ") == ".webp"
+    assert covers.image_type("image/avif", b"\0\0\0\x1cftypavif") == ".avif"
+    assert covers.image_type("image/webp", b"????") == ".webp"
+    assert covers.image_type("text/html", b"<html>") is None
 
 
 class FakeResponse(io.BytesIO):

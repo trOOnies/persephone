@@ -106,11 +106,11 @@ def export_data(session: Session, owner: str | None = None) -> dict[str, Any]:
 
 
 def _has_details(record: dict[str, Any]) -> bool:
-    return any(value is not None for key, value in record.items() if key != "name")
+    return any(value not in (None, []) for key, value in record.items() if key != "name")
 
 
 def author_records(session: Session) -> list[dict[str, Any]]:
-    """The authors that have any details (gender, origin, years), by name."""
+    """The authors that have any details (gender, origin, languages...), by name. No photos."""
     authors = session.scalars(
         select(Author)
         .where(Author.id.in_(select(BookAuthor.author_id)))

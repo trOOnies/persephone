@@ -22,13 +22,14 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from persephone import __version__, budget, covers, openlibrary, services, userdata
+from persephone import __version__, budget, covers, openlibrary, photos, services, userdata
 from persephone import isbn as isbn_utils
 from persephone.config import Settings
 from persephone.models import Book
 from persephone.schemas import (
     AppConfig,
     AuthorOut,
+    AuthorUpdate,
     BookCreate,
     BookOut,
     BookPage,
@@ -272,10 +273,73 @@ def delete_copy(copy_id: int, session: SessionDep) -> Response:
 # ---------------------------------------------------------------- facets ---
 
 
-@router.get("/authors", response_model=list[AuthorOut], tags=["facets"])
+# --------------------------------------------------------------- authors ---
+
+
+def _author_or_404(session: Session, author_id: int):
+    try:
+        return services.get_author(session, author_id)
+    except services.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Author not found") from exc
+
+
+@router.get("/authors", response_model=list[AuthorOut], tags=["authors"])
 def list_authors(session: SessionDep) -> list[AuthorOut]:
-    """Authors with their number of books and details (gender, origin, years)."""
+    """Authors with their number of books, details, photo, age and genres."""
     return services.list_authors(session)
+
+
+@router.get("/authors/{author_id}", response_model=AuthorOut, tags=["authors"])
+def get_author(author_id: int, session: SessionDep) -> AuthorOut:
+    """One author. Their books come from ``GET /books?author=<name>``."""
+    return services.author_out(session, _author_or_404(session, author_id))
+
+
+@router.patch("/authors/{author_id}", response_model=AuthorOut, tags=["authors"])
+def update_author(author_id: int, data: AuthorUpdate, session: SessionDep) -> AuthorOut:
+    author = _author_or_404(session, author_id)
+    try:
+        services.update_author(session, author, data)
+    except services.ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return services.author_out(session, author)
+
+
+@router.put(
+    "/authors/{author_id}/photo",
+    response_model=AuthorOut,
+    tags=["authors"],
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "description": "The image itself (not a form): JPEG, PNG, WebP, GIF or AVIF. "
+            "It must be square.",
+            "content": {"image/*": {"schema": {"type": "string", "format": "binary"}}},
+        }
+    },
+)
+async def set_author_photo(
+    author_id: int, request: Request, session: SessionDep, settings: SettingsDep
+) -> AuthorOut:
+    """Upload the author's photo. Only square images are accepted (shown as circles)."""
+    author = _author_or_404(session, author_id)
+    data = await request.body()
+    try:
+        photos.save(author, data, settings.photos_dir, request.headers.get("content-type", ""))
+    except photos.PhotoError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    session.flush()
+    return services.author_out(session, author)
+
+
+@router.delete("/authors/{author_id}/photo", response_model=AuthorOut, tags=["authors"])
+def delete_author_photo(author_id: int, session: SessionDep, settings: SettingsDep) -> AuthorOut:
+    author = _author_or_404(session, author_id)
+    photos.remove(author, settings.photos_dir)
+    session.flush()
+    return services.author_out(session, author)
 
 
 @router.get("/publishers", response_model=list[PublisherOut], tags=["facets"])

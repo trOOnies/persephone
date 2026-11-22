@@ -14,6 +14,7 @@ from persephone.models import Author, Book, BookAuthor, Copy, Publisher, Tag, bo
 from persephone.schemas import (
     AuthorDetails,
     AuthorOut,
+    AuthorUpdate,
     BookCreate,
     BookUpdate,
     CopyCreate,
@@ -53,7 +54,8 @@ CATALOG_FIELDS = (
     "translator",
     "url",
 )
-AUTHOR_FIELDS = ("gender", "origin", "year_born", "year_deceased")
+AUTHOR_FIELDS = ("gender", "origin", "languages", "year_born", "year_deceased", "description")
+GENRES_PER_AUTHOR = 5
 PUBLISHER_FIELDS = ("origin", "year_created", "year_closed")
 PERSONAL_FIELDS = ("status", "rating", "favorite", "wanted", "started_on", "finished_on", "review")
 COPY_FIELDS = ("owner", "format", "location", "acquired_on", "lent_to", "notes")
@@ -374,6 +376,41 @@ def delete_copy(session: Session, copy: Copy) -> None:
 # ----------------------------------------------------------------- lookup ---
 
 
+def _author_genres(
+    session: Session, author_ids: Iterable[int] | None = None
+) -> dict[int, list[str]]:
+    """The most common tags of each author's books, most used first."""
+    query = (
+        select(BookAuthor.author_id, Tag.name, func.count())
+        .join(book_tags, book_tags.c.book_id == BookAuthor.book_id)
+        .join(Tag, Tag.id == book_tags.c.tag_id)
+        .group_by(BookAuthor.author_id, Tag.id)
+    )
+    if author_ids is not None:
+        query = query.where(BookAuthor.author_id.in_(list(author_ids)))
+    counts: dict[int, list[tuple[int, str]]] = {}
+    for author_id, name, count in session.execute(query):
+        counts.setdefault(author_id, []).append((count, name))
+    return {
+        author_id: [name for _, name in sorted(pairs, key=lambda p: (-p[0], p[1].casefold()))][
+            :GENRES_PER_AUTHOR
+        ]
+        for author_id, pairs in counts.items()
+    }
+
+
+def _author_out(author: Author, count: int, genres: list[str]) -> AuthorOut:
+    return AuthorOut(
+        id=author.id,
+        name=author.name,
+        count=count,
+        photo=author.photo,
+        age=author.age,
+        genres=genres,
+        **{f: getattr(author, f) for f in AUTHOR_FIELDS},
+    )
+
+
 def list_authors(session: Session) -> list[AuthorOut]:
     rows = session.execute(
         select(Author, func.count(BookAuthor.book_id))
@@ -381,10 +418,43 @@ def list_authors(session: Session) -> list[AuthorOut]:
         .group_by(Author.id)
         .order_by(func.lower(Author.name))
     )
-    return [
-        AuthorOut(name=author.name, count=count, **{f: getattr(author, f) for f in AUTHOR_FIELDS})
-        for author, count in rows
-    ]
+    genres = _author_genres(session)
+    return [_author_out(author, count, genres.get(author.id, [])) for author, count in rows]
+
+
+def get_author(session: Session, author_id: int) -> Author:
+    author = session.get(Author, author_id)
+    if author is None:
+        raise NotFoundError(author_id)
+    return author
+
+
+def author_out(session: Session, author: Author) -> AuthorOut:
+    count = session.scalar(
+        select(func.count()).select_from(BookAuthor).where(BookAuthor.author_id == author.id)
+    )
+    return _author_out(author, count or 0, _author_genres(session, [author.id]).get(author.id, []))
+
+
+def update_author(session: Session, author: Author, data: AuthorUpdate) -> Author:
+    """Change an author's details; a new name must not belong to another author."""
+    changes = data.model_dump(exclude_unset=True)
+    name = changes.pop("name", None)
+    if name is not None and name != author.name:
+        other = session.scalar(
+            select(Author).where(func.lower(Author.name) == name.lower(), Author.id != author.id)
+        )
+        if other is not None:
+            raise ConflictError(f"There is already an author called “{other.name}”")
+        author.name = name
+    born = changes.get("year_born", author.year_born)
+    died = changes.get("year_deceased", author.year_deceased)
+    if born is not None and died is not None and died < born:
+        raise ValueError("The year of death cannot be before the year of birth")
+    for field, value in changes.items():
+        setattr(author, field, value)
+    session.flush()
+    return author
 
 
 def list_publishers(session: Session) -> list[PublisherOut]:
@@ -636,7 +706,8 @@ def _merge_details(target, data, fields: tuple[str, ...], overwrite: bool) -> bo
     for name in fields:
         value = getattr(data, name)
         current = getattr(target, name)
-        if value is not None and value != current and (overwrite or current is None):
+        empty = current is None or current == []
+        if value not in (None, []) and value != current and (overwrite or empty):
             setattr(target, name, value)
             changed = True
     return changed

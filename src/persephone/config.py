@@ -10,7 +10,8 @@
     Set to ``0``/``false`` to never contact Open Library (covers and ISBN lookup).
 ``PERSEPHONE_COVERS``
     Folder for the downloaded book covers. Defaults to ``covers/`` next to the
-    SQLite file (``local/covers``).
+    SQLite file (``local/covers``). Author photos go in ``photos/`` next to the
+    SQLite file (``local/photos``).
 ``PERSEPHONE_CURRENCY``
     Symbol shown next to prices in the Budget tab. Defaults to ``$``.
 """
@@ -47,6 +48,14 @@ class Settings:
         if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
             return Path(url.database).parent / "covers"
         return DEFAULT_DB_PATH.parent / "covers"
+
+    @property
+    def photos_dir(self) -> Path:
+        """Where author photos live: ``photos`` next to the SQLite file."""
+        url = make_url(self.database_url)
+        if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
+            return Path(url.database).parent / "photos"
+        return DEFAULT_DB_PATH.parent / "photos"
 
 
 def sqlite_url(path: str | os.PathLike[str]) -> str:

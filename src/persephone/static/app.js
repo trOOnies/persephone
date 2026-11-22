@@ -130,7 +130,8 @@ function describeError(detail, status) {
   return `Request failed (${status})`;
 }
 
-async function api(path, { method = "GET", body, query } = {}) {
+// body is sent as JSON; raw (a File or Blob) is sent as it is, e.g. an image.
+async function api(path, { method = "GET", body, raw, query } = {}) {
   let url = `/api${path}`;
   if (query) {
     const qs = new URLSearchParams();
@@ -141,6 +142,9 @@ async function api(path, { method = "GET", body, query } = {}) {
   if (body !== undefined) {
     options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(body);
+  } else if (raw !== undefined) {
+    options.headers["Content-Type"] = raw.type || "application/octet-stream";
+    options.body = raw;
   }
   let response;
   try {
@@ -437,6 +441,10 @@ async function route() {
       await renderLibrary(params);
     } else if (section === "book" && id) {
       await renderBookPage(Number(id));
+    } else if (section === "authors") {
+      await renderAuthors(params);
+    } else if (section === "author" && id) {
+      await renderAuthorPage(Number(id));
     } else if (section === "budget") {
       await renderBudget();
     } else if (section === "stats") {
@@ -464,10 +472,11 @@ function coverIn(bookId) {
     : $(`[data-book="${bookId}"] .cover`, view);
 }
 
-// Swap the page (library <-> book) in a view transition: the page cross-fades,
-// and with a bookId that book's cover morphs between the card and the book
-// page. The data must be fetched already, as the page is frozen during update.
-async function swapView(update, { bookId } = {}) {
+// Swap the page (library <-> book, authors <-> author) in a view transition:
+// the page cross-fades, and with a bookId that book's cover morphs between the
+// card and the book page (with an authorId, the author's photo). The data must
+// be fetched already, as the page is frozen during update.
+async function swapView(update, { bookId, authorId } = {}) {
   const hadView = Boolean(view.dataset.view); // false on the first load
   const done = () => {
     // The clicked link is gone: move focus to the new page, not the document.
@@ -478,12 +487,13 @@ async function swapView(update, { bookId } = {}) {
     done();
     return;
   }
-  const name = (el) => { if (el) el.style.viewTransitionName = "book-cover"; return el; };
-  const from = bookId != null ? name(coverIn(bookId)) : null;
+  const find = bookId != null ? () => coverIn(bookId) : authorId != null ? () => avatarIn(authorId) : null;
+  const name = (el) => { if (el) el.style.viewTransitionName = bookId != null ? "book-cover" : "author-photo"; return el; };
+  const from = find ? name(find()) : null;
   let to = null;
   const transition = document.startViewTransition(() => {
     update(); // replaces `from`, so the name is never on two elements
-    if (from) to = name(coverIn(bookId));
+    if (from) to = name(find());
   });
   transition.finished.finally(() => {
     if (to) to.style.viewTransitionName = "";
@@ -800,13 +810,18 @@ async function toggleFavorite(button) {
 
 async function cycleOwnership(button) {
   const id = Number(button.dataset.own);
-  const book = state.library?.items.find((b) => b.id === id);
+  const book = loadedBooks().find((b) => b.id === id);
   if (!book) return;
   const next = NEXT_OWNERSHIP[book.ownership || ""];
   if (!(await confirmLeavingOwned(book, next))) return;
   await toggleBookFlag(button, id, { ownership: next || null }, (updated) => (
     next === "owned" ? `“${updated.title}” is owned: added a copy for ${state.config.default_owner}`
       : next === "wanted" ? `“${updated.title}” marked as wanted` : `“${updated.title}” is no longer owned`));
+}
+
+// The books shown as cards on the current page.
+function loadedBooks() {
+  return view.dataset.view === "author" ? state.authorPage?.books || [] : state.library?.items || [];
 }
 
 function isPlainCopy(copy) {
@@ -835,7 +850,11 @@ async function toggleBookFlag(button, id, changes, message) {
     if (state.library) {
       state.library.items = state.library.items.map((b) => (b.id === id ? book : b));
     }
-    if (view.dataset.view === "library") {
+    if (state.authorPage) {
+      state.authorPage.books = state.authorPage.books.map((b) => (b.id === id ? book : b));
+    }
+    if (view.dataset.view === "author") renderAuthorBooks();
+    else if (view.dataset.view === "library") {
       // When the change takes the book out of the filtered list, refill the page.
       const params = currentParams();
       if (!matchesFilters(book, params)) await loadBooks(params);
@@ -869,6 +888,11 @@ async function renderBookPage(id) {
     return;
   }
   if (location.hash !== hash) return; // went somewhere else meanwhile
+  // Back to where the book was opened from: an author's page, or the library.
+  if (view.dataset.view === "author" && state.authorPage) {
+    const { author } = state.authorPage;
+    state.bookBack = { href: authorHref(author.id), label: author.name };
+  } else if (view.dataset.view !== "book") state.bookBack = null;
   await swapView(() => {
     view.dataset.view = "book";
     renderBookDetail(book);
@@ -889,7 +913,7 @@ function renderBookDetail(book) {
   setTitle(book.title);
   const restoreFocus = rememberFocus();
   const authors = book.authors.length
-    ? book.authors.map((a) => `<a href="#/?author=${encodeURIComponent(a)}">${esc(a)}</a>`).join(", ")
+    ? book.authors.map((a, i) => `<a href="${authorHref(book.author_ids[i])}">${esc(a)}</a>`).join(", ")
     : '<span class="muted">Unknown author</span>';
   const meta = [
     ["Publisher", book.publisher],
@@ -905,7 +929,9 @@ function renderBookDetail(book) {
   ].filter(([, v]) => v !== null && v !== undefined && v !== "");
 
   view.innerHTML = `
-    <a class="back-link" href="${esc(state.library ? libraryHref(new URLSearchParams(state.library.params)) : "#/")}">${icon("back")} Library</a>
+    ${state.bookBack
+      ? `<a class="back-link" href="${esc(state.bookBack.href)}">${icon("back")} ${esc(state.bookBack.label)}</a>`
+      : `<a class="back-link" href="${esc(state.library ? libraryHref(new URLSearchParams(state.library.params)) : "#/")}">${icon("back")} Library</a>`}
     <div class="detail">
       <aside class="detail-side">
         ${coverHtml(book, { high: true })}
@@ -990,6 +1016,8 @@ function renderBookDetail(book) {
           ${!meta.length && !book.tags.length && !book.description ? '<p style="margin:0;color:var(--ink-muted)">No details yet. Use “Edit” to add some.</p>' : ""}
         </section>
 
+        ${book.author_ids.length ? '<section class="panel book-authors" hidden></section>' : ""}
+
         <div class="danger-zone">
           <button type="button" class="btn btn-danger" data-action="delete-book">${icon("trash")} Delete book</button>
         </div>
@@ -997,6 +1025,11 @@ function renderBookDetail(book) {
     </div>`;
   bindRating($(".rating-input", view), book);
   if (book.series && state.seriesNav?.key !== seriesKey(book)) loadSeriesNav(book);
+  const authorsBox = $(".book-authors", view);
+  if (authorsBox) {
+    fillBookAuthors(authorsBox, book);
+    if (state.bookAuthors?.key !== book.author_ids.join(",")) loadBookAuthors(book);
+  }
   restoreFocus();
 }
 
@@ -1134,6 +1167,420 @@ function bindRating(el, book) {
     commitSoon(value);
   });
 }
+
+// ----------------------------------------------------------------- authors --
+
+const AUTHOR_SORTS = { name: "Name", books: "Most books", born: "Year of birth" };
+
+function initials(name) {
+  const words = String(name).split(/\s+/).filter((w) => /\p{L}/u.test(w));
+  const picked = words.length > 1 ? [words[0], words.at(-1)] : words;
+  return picked.map((w) => w.match(/\p{L}/u)[0]).join("").toUpperCase() || "?";
+}
+
+// Photos are square, so the circle never crops them unevenly; without one, initials.
+function avatarHtml(author, { size = "md", lazy = true } = {}) {
+  const variant = hashString(author.name) % 6;
+  return `<span class="avatar avatar-${size} v${variant}" aria-hidden="true">
+      <span class="avatar-initials">${esc(initials(author.name))}</span>
+      ${author.photo ? `<img src="${esc(author.photo)}" alt=""${lazy ? ' loading="lazy"' : ' fetchpriority="high"'} decoding="async" data-photo>` : ""}
+    </span>`;
+}
+
+// "AD" only where it matters: a life that started BC and ended AD.
+function yearText(year, { ad = false } = {}) {
+  return year < 0 ? `${-year} BC` : ad ? `AD ${year}` : String(year);
+}
+
+function deathText(author) {
+  return yearText(author.year_deceased, { ad: author.year_born < 0 });
+}
+
+function lifeText(author) {
+  const { year_born: born, year_deceased: died } = author;
+  if (born == null && died == null) return "";
+  if (died == null) return `born ${yearText(born)}`;
+  return `${born != null ? yearText(born) : "?"}–${deathText(author)}`;
+}
+
+function ageText(author) {
+  if (author.age == null) return "";
+  return author.year_deceased != null ? `died at ${author.age}` : `${author.age} years old`;
+}
+
+function capitalize(text) {
+  return text ? text[0].toUpperCase() + text.slice(1) : text;
+}
+
+function authorHref(id) {
+  return `#/author/${id}`;
+}
+
+function authorsHref() {
+  return `#/authors${state.authorsQuery ? `?${state.authorsQuery}` : ""}`;
+}
+
+function avatarIn(authorId) {
+  return view.dataset.view === "author"
+    ? $(".author-hero .avatar", view)
+    : $(`[data-author="${authorId}"] .avatar`, view);
+}
+
+// For search: case and accents don't matter ("zafon" finds "Zafón").
+function fold(text) {
+  return String(text || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+async function renderAuthors(params) {
+  setNav("authors");
+  setTitle("Authors");
+  const authors = await api("/authors");
+  state.authors = authors;
+  const fromAuthor = view.dataset.view === "author" ? state.authorPage?.author.id : undefined;
+  await swapView(() => {
+    view.dataset.view = "authors";
+    view.innerHTML = authorsShell();
+    const search = $('input[name="q"]', view);
+    const sort = $("#author-sort", view);
+    search.value = params.get("q") || "";
+    sort.value = AUTHOR_SORTS[params.get("sort")] ? params.get("sort") : "name";
+    const update = () => {
+      const next = new URLSearchParams();
+      if (search.value.trim()) next.set("q", search.value.trim());
+      if (sort.value !== "name") next.set("sort", sort.value);
+      state.authorsQuery = next.toString();
+      history.replaceState(null, "", authorsHref()); // no reload: the list filters itself
+      renderAuthorResults();
+    };
+    search.addEventListener("input", debounce(update, 150));
+    sort.addEventListener("change", update);
+    state.authorsQuery = params.toString();
+    renderAuthorResults();
+  }, { authorId: fromAuthor });
+}
+
+function authorsShell() {
+  return `
+    <div class="page-head">
+      <div>
+        <h1>Authors</h1>
+        <p class="lede">The people behind your books.</p>
+        <span class="ornament" aria-hidden="true"></span>
+      </div>
+    </div>
+    <section class="toolbar" aria-label="Filters">
+      <div class="toolbar-row">
+        <label class="search">
+          <span class="visually-hidden">Search authors</span>
+          ${icon("search")}
+          <input type="search" name="q" placeholder="Search name, nationality, language, genre…" autocomplete="off">
+        </label>
+        <label class="visually-hidden" for="author-sort">Sort by</label>
+        <select id="author-sort" class="select-compact">
+          ${Object.entries(AUTHOR_SORTS).map(([k, label]) => `<option value="${k}">${esc(label)}</option>`).join("")}
+        </select>
+      </div>
+    </section>
+    <div class="result-meta"><span id="result-count" aria-live="polite"></span></div>
+    <div id="author-results"></div>`;
+}
+
+function renderAuthorResults() {
+  const results = $("#author-results", view);
+  if (!results) return;
+  const q = fold($('input[name="q"]', view).value.trim());
+  const sort = $("#author-sort", view).value;
+  let items = state.authors.filter((a) => !q
+    || [a.name, a.origin, ...a.languages, ...a.genres].some((text) => fold(text).includes(q)));
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  if (sort === "books") items = items.toSorted((a, b) => b.count - a.count || byName(a, b));
+  else if (sort === "born") {
+    const born = (a) => a.year_born ?? Number.MAX_VALUE; // unknown last
+    items = items.toSorted((a, b) => born(a) - born(b) || byName(a, b));
+  }
+  $("#result-count", view).textContent = items.length ? plural(items.length, "author") : "";
+  if (!items.length) {
+    results.innerHTML = state.authors.length
+      ? '<div class="empty"><h2>No authors match</h2><p>Try a different search.</p></div>'
+      : '<div class="empty"><h2>No authors yet</h2><p>Authors appear here as you add their books.</p></div>';
+    return;
+  }
+  results.innerHTML = `<div class="author-grid">${items.map(authorCard).join("")}</div>`;
+}
+
+function authorCard(author) {
+  const facts = [author.origin, lifeText(author)].filter(Boolean).join(" · ");
+  return `
+    <a class="author-card" href="${authorHref(author.id)}" data-author="${author.id}">
+      ${avatarHtml(author)}
+      <span class="author-card-name">${esc(author.name)}</span>
+      ${facts ? `<span class="author-card-facts">${esc(facts)}</span>` : ""}
+      <span class="author-card-count">${plural(author.count, "book")}</span>
+    </a>`;
+}
+
+// First published (or this edition's year) order: their work as it came out.
+function chronological(books) {
+  const year = (b) => b.original_year ?? b.published_year ?? Number.MAX_VALUE;
+  return books.toSorted((a, b) => year(a) - year(b) || a.title.localeCompare(b.title));
+}
+
+async function fetchAuthorPage(id) {
+  const author = await api(`/authors/${id}`);
+  const { items } = await api("/books", { query: { author: author.name, sort: "title", limit: 500 } });
+  return { author, books: chronological(items) };
+}
+
+async function renderAuthorPage(id) {
+  setNav("authors");
+  const hash = location.hash;
+  let page;
+  try {
+    page = await fetchAuthorPage(id);
+  } catch (error) {
+    if (location.hash !== hash) return;
+    view.dataset.view = "author";
+    view.innerHTML = `<div class="empty"><h2>Author not found</h2><p>${esc(error.message)}</p><a class="btn btn-primary" href="#/authors">All authors</a></div>`;
+    return;
+  }
+  if (location.hash !== hash) return; // went somewhere else meanwhile
+  await swapView(() => {
+    view.dataset.view = "author";
+    renderAuthorDetail(page);
+    window.scrollTo(0, 0);
+  }, { authorId: id });
+}
+
+function renderAuthorDetail(page) {
+  state.authorPage = page;
+  const { author, books } = page;
+  setTitle(author.name);
+  const restoreFocus = rememberFocus();
+  const facts = [author.origin, lifeText(author), ageText(author)].filter(Boolean).join(" · ");
+  const read = books.filter((b) => b.status === "read").length;
+  const rated = books.filter((b) => b.rating);
+  const average = rated.length ? rated.reduce((sum, b) => sum + b.rating, 0) / rated.length : null;
+  const stats = [
+    plural(books.length, "book"),
+    read ? `${read.toLocaleString()} read` : null,
+    average ? `${average.toFixed(1)} ★ on average` : null,
+  ].filter(Boolean).join(" · ");
+  const dead = author.year_deceased != null;
+  const meta = [
+    ["Nationality", author.origin],
+    [author.languages.length > 1 ? "Languages" : "Language", author.languages.join(", ")],
+    ["Gender", capitalize(author.gender)],
+    ["Born", author.year_born != null ? yearText(author.year_born) : null],
+    ["Died", dead ? deathText(author) : null],
+    [dead ? "Age at death" : "Age", author.age],
+  ].filter(([, v]) => v !== null && v !== undefined && v !== "");
+
+  view.innerHTML = `
+    <a class="back-link" href="${esc(authorsHref())}">${icon("back")} Authors</a>
+    <header class="author-hero">
+      ${avatarHtml(author, { size: "xl", lazy: false })}
+      <div class="author-hero-text">
+        <h1>${esc(author.name)}</h1>
+        ${facts ? `<p class="author-facts">${esc(facts)}</p>` : ""}
+        <p class="author-stats">${esc(stats)}</p>
+        <div class="actions">
+          <button type="button" class="btn" data-key="edit-author" data-action="edit-author">${icon("edit")} Edit author</button>
+          <a class="btn btn-ghost" href="${libraryHref(new URLSearchParams({ author: author.name }))}">${icon("grid")} Show in the library</a>
+        </div>
+      </div>
+    </header>
+
+    <section class="panel author-about" aria-labelledby="author-about-title">
+      <div class="section-title"><h2 id="author-about-title">About</h2></div>
+      ${meta.length ? `<dl class="meta-grid">${meta.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>` : ""}
+      ${author.genres.length ? `<div class="author-genres"><span class="status-label">Genres</span><div class="chips">${author.genres.map((t) => `<a class="tag" href="#/?tag=${encodeURIComponent(t)}">${esc(t)}</a>`).join("")}</div></div>` : ""}
+      ${author.description ? `<p class="description">${esc(author.description)}</p>` : ""}
+      ${!meta.length && !author.description ? '<p class="muted" style="margin:0;color:var(--ink-muted)">Nothing about them yet. Use “Edit author” to add a photo, their nationality, languages, years and more.</p>' : ""}
+    </section>
+
+    <section aria-labelledby="author-books-title">
+      <div class="section-title">
+        <h2 id="author-books-title">Books</h2>
+        <span class="muted" style="color:var(--ink-muted)">In the order they first came out</span>
+      </div>
+      <div id="author-books"></div>
+    </section>`;
+  renderAuthorBooks();
+  restoreFocus();
+}
+
+function renderAuthorBooks() {
+  const box = $("#author-books", view);
+  if (!box || !state.authorPage) return;
+  box.innerHTML = `<div class="book-grid">${state.authorPage.books.map(bookCard).join("")}</div>`;
+}
+
+// ------------------------------------------------- authors on a book page --
+
+async function loadBookAuthors(book) {
+  const key = book.author_ids.join(",");
+  let items;
+  try {
+    items = await Promise.all(book.author_ids.map((id) => api(`/authors/${id}`)));
+  } catch { return; /* the page works without them */ }
+  state.bookAuthors = { key, items };
+  const box = $(".book-authors", view);
+  if (box && state.book?.id === book.id) fillBookAuthors(box, state.book);
+}
+
+function fillBookAuthors(box, book) {
+  const cached = state.bookAuthors?.key === book.author_ids.join(",") ? state.bookAuthors.items : null;
+  box.hidden = !cached;
+  if (!cached) return;
+  box.innerHTML = `
+    <div class="section-title"><h2>About the ${cached.length > 1 ? "authors" : "author"}</h2></div>
+    <div class="book-author-list">${cached.map((a) => {
+      const facts = [a.origin, lifeText(a)].filter(Boolean).join(" · ");
+      return `<a class="book-author" href="${authorHref(a.id)}" data-author="${a.id}">
+        ${avatarHtml(a, { size: "lg" })}
+        <span class="book-author-text">
+          <strong>${esc(a.name)}</strong>
+          ${facts ? `<span class="author-card-facts">${esc(facts)}</span>` : ""}
+          ${a.description ? `<span class="book-author-bio">${esc(a.description)}</span>` : `<span class="author-card-facts">${plural(a.count, "book")} in your library</span>`}
+        </span>
+      </a>`;
+    }).join("")}</div>`;
+}
+
+// ---------------------------------------------------------- author dialog --
+
+const authorDialog = $("#author-dialog");
+const authorForm = $("#author-form");
+const photoEdit = { file: null, remove: false, url: null }; // the photo change waiting for Save
+
+function setPhotoHint(text, isError = false) {
+  const hint = $("#a-photo-hint");
+  hint.textContent = text;
+  hint.classList.toggle("is-error", isError);
+}
+
+const PHOTO_HINT = "Square images only (same width and height). They are shown as a circle.";
+
+function showPhotoPreview(author, src) {
+  $("#a-photo-preview").innerHTML = avatarHtml({ name: authorForm.elements.name.value || author.name, photo: src }, { size: "lg", lazy: false });
+  $("#a-photo-remove").hidden = !src;
+}
+
+function dropPhotoUrl() {
+  if (photoEdit.url) URL.revokeObjectURL(photoEdit.url);
+  photoEdit.url = null;
+}
+
+function openAuthorDialog(author) {
+  authorForm.reset();
+  showFormError(authorForm, "");
+  dropPhotoUrl();
+  Object.assign(photoEdit, { file: null, remove: false });
+  authorForm.dataset.authorId = author.id;
+  const els = authorForm.elements;
+  for (const name of ["name", "gender", "origin", "year_born", "year_deceased", "description"]) {
+    els[name].value = author[name] ?? "";
+  }
+  els.languages.value = author.languages.join(", ");
+  setPhotoHint(PHOTO_HINT);
+  showPhotoPreview(author, author.photo);
+  openDialog(authorDialog);
+  $("#a-name").focus();
+}
+
+async function imageSize(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return [img.naturalWidth, img.naturalHeight];
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function choosePhoto(input) {
+  const file = input.files[0];
+  if (!file) return;
+  const author = state.authorPage.author;
+  let size;
+  try {
+    size = await imageSize(file);
+  } catch {
+    size = null;
+  }
+  if (!size) {
+    setPhotoHint("That file is not an image this browser can show.", true);
+    input.value = "";
+    return;
+  }
+  const [width, height] = size;
+  if (width !== height) {
+    setPhotoHint(`The photo must be square, and this one is ${width} × ${height} pixels. Crop it and try again.`, true);
+    input.value = "";
+    return;
+  }
+  dropPhotoUrl();
+  photoEdit.url = URL.createObjectURL(file);
+  Object.assign(photoEdit, { file, remove: false });
+  setPhotoHint(`${width} × ${height} pixels. It is saved with the author.`);
+  showPhotoPreview(author, photoEdit.url);
+}
+
+function removePhoto() {
+  dropPhotoUrl();
+  Object.assign(photoEdit, { file: null, remove: true });
+  $("#a-photo").value = "";
+  setPhotoHint(PHOTO_HINT);
+  showPhotoPreview(state.authorPage.author, null);
+  $("#a-photo").focus();
+}
+
+function authorPayload() {
+  const els = authorForm.elements;
+  return {
+    name: els.name.value.trim(),
+    gender: els.gender.value.trim() || null,
+    origin: els.origin.value.trim() || null,
+    languages: splitList(els.languages.value),
+    year_born: numberOrNull(els.year_born.value),
+    year_deceased: numberOrNull(els.year_deceased.value),
+    description: els.description.value.trim() || null,
+  };
+}
+
+async function submitAuthor(event) {
+  event.preventDefault();
+  const id = authorForm.dataset.authorId;
+  const payload = authorPayload();
+  if (!payload.name) {
+    showFormError(authorForm, "An author needs a name.");
+    $("#a-name").focus();
+    return;
+  }
+  const submit = $('button[type="submit"]', authorForm);
+  submit.disabled = true;
+  try {
+    await api(`/authors/${id}`, { method: "PATCH", body: payload });
+    if (photoEdit.file) await api(`/authors/${id}/photo`, { method: "PUT", raw: photoEdit.file });
+    else if (photoEdit.remove) await api(`/authors/${id}/photo`, { method: "DELETE" });
+    closeDialog(authorDialog);
+    state.bookAuthors = null;
+    state.library = null; // book cards show the author's name
+    if (view.dataset.view === "author") renderAuthorDetail(await fetchAuthorPage(id));
+    toast("Author updated");
+  } catch (error) {
+    showFormError(authorForm, error.message);
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+authorDialog.addEventListener("close", dropPhotoUrl);
+authorForm.addEventListener("submit", submitAuthor);
+$("#a-photo").addEventListener("change", (e) => choosePhoto(e.target));
+$("#a-photo-remove").addEventListener("click", removePhoto);
 
 // ------------------------------------------------------------ book dialog --
 
@@ -1716,6 +2163,7 @@ function renderHelp() {
         <a href="#help-reading">📖 Tracking your reading</a>
         <a href="#help-copies">📚 Copies &amp; lending</a>
         <a href="#help-find">🔎 Finding books</a>
+        <a href="#help-authors">✍️ Authors</a>
         <a href="#help-budget">💰 Budget</a>
         <a href="#help-stats">📊 Stats</a>
         <a href="#help-backup">💾 Backups</a>
@@ -1780,10 +2228,24 @@ function renderHelp() {
             <strong>owner</strong> or <strong>tag</strong>.</li>
           <li>↕️ Change the <strong>order</strong>: title, author, rating, year, recently added…</li>
           <li>🖼️ Switch between <span class="help-btn">Covers</span> and <span class="help-btn">List</span> views.</li>
-          <li>👤 Click an author's name or a tag to see <mark>all their books</mark>.</li>
+          <li>👤 Click a tag to see <mark>all its books</mark>, or an author's name to open their page.</li>
         </ul>
         <p class="help-callout">🔖 Your filters are part of the page address, so you can <strong>bookmark</strong>
           a search (say, “unread fantasy”) and come back to it any time.</p>
+      </section>
+
+      <section class="help-section panel" id="help-authors">
+        <h2>✍️ Authors</h2>
+        <p>The <strong>Authors</strong> tab lists everyone who wrote one of your books. Search them by name,
+          nationality, language or genre.</p>
+        <ul class="help-list">
+          <li>📄 Open an author to see <mark>all their books</mark>, oldest first, with their details: nationality,
+            languages, gender, years and age.</li>
+          <li>🖼️ Press <span class="help-btn">Edit author</span> to add a <strong>photo</strong>. It must be
+            <strong>square</strong> (same width and height), and is shown in a circle.</li>
+          <li>🏷️ Their <strong>genres</strong> come from the tags of their books, so tag your books and they fill in by themselves.</li>
+          <li>📖 Every book page has an <strong>About the author</strong> box that takes you to them.</li>
+        </ul>
       </section>
 
       <section class="help-section panel" id="help-budget">
@@ -2086,6 +2548,7 @@ document.addEventListener("click", async (event) => {
   const action = target.closest("[data-action]")?.dataset.action;
   if (action === "add-book") openBookDialog();
   else if (action === "edit-book") openBookDialog(state.book);
+  else if (action === "edit-author") openAuthorDialog(state.authorPage.author);
   else if (action === "add-copy") openCopyDialog();
   else if (action === "clear-rating") patchBook({ rating: null }, "Rating cleared");
   else if (action === "delete-book") {
@@ -2115,7 +2578,8 @@ document.addEventListener("submit", (event) => {
 
 // Broken cover images fall back to the generated cover underneath.
 document.addEventListener("error", (event) => {
-  if (event.target instanceof HTMLImageElement && event.target.hasAttribute("data-cover")) event.target.remove();
+  // Same for author photos and their initials.
+  if (event.target instanceof HTMLImageElement && event.target.matches("[data-cover], [data-photo]")) event.target.remove();
 }, true);
 
 document.addEventListener("keydown", (event) => {

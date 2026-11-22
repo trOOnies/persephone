@@ -47,10 +47,43 @@ class Author(Base):
     origin: Mapped[str | None] = mapped_column(String(100))
     year_born: Mapped[int | None] = mapped_column(Integer)
     year_deceased: Mapped[int | None] = mapped_column(Integer)
+    # The languages they write in, "; "-separated (see ``languages``).
+    languages_text: Mapped[str | None] = mapped_column("languages", String(500))
+    description: Mapped[str | None] = mapped_column(Text)
+    # Square photo in the photos folder (see persephone.photos).
+    photo_file: Mapped[str | None] = mapped_column(String(100))
 
     book_links: Mapped[list[BookAuthor]] = relationship(
         back_populates="author", cascade="all, delete-orphan"
     )
+
+    @property
+    def languages(self) -> list[str]:
+        return self.languages_text.split("; ") if self.languages_text else []
+
+    @languages.setter
+    def languages(self, values: list[str]) -> None:
+        self.languages_text = "; ".join(values) or None
+
+    @property
+    def photo(self) -> str | None:
+        """URL of the photo, served by the app."""
+        return f"/photos/{self.photo_file}" if self.photo_file else None
+
+    @property
+    def age(self) -> int | None:
+        """Age now, or at death. From years only, so it may be one year off."""
+        if self.year_born is None:
+            return None
+        end = self.year_deceased
+        if end is None:
+            end = dt.date.today().year
+            if end - self.year_born > 120:  # no death year known, but surely dead
+                return None
+        age = end - self.year_born
+        if self.year_born < 0 < end:
+            age -= 1  # there is no year 0
+        return age if age >= 0 else None
 
 
 class BookAuthor(Base):
@@ -151,6 +184,10 @@ class Book(Base):
     @property
     def authors(self) -> list[str]:
         return [link.author.name for link in self.author_links]
+
+    @property
+    def author_ids(self) -> list[int]:
+        return [link.author_id for link in self.author_links]
 
     @property
     def tag_names(self) -> list[str]:

@@ -15,10 +15,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from persephone import __version__
+from persephone import __version__, photos
 from persephone.api import SUPERVISOR_PID_ENV, router
 from persephone.config import Settings, get_settings
-from persephone.db import open_database
+from persephone.db import open_database, session_scope
 
 STATIC_DIR = Path(__file__).parent / "static"
 
@@ -44,6 +44,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     settings.covers_dir.mkdir(parents=True, exist_ok=True)
     app.mount("/covers", StaticFiles(directory=settings.covers_dir), name="covers")
+    settings.photos_dir.mkdir(parents=True, exist_ok=True)
+    with session_scope(sessions) as session:
+        photos.remove_unused(session, settings.photos_dir)  # of authors deleted with their books
+    app.mount("/photos", StaticFiles(directory=settings.photos_dir), name="photos")
 
     @app.middleware("http")
     async def revalidate_frontend(request: Request, call_next):
@@ -56,8 +60,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         path = request.url.path
         if path == "/" or path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"
-        elif path.startswith("/covers/") and response.status_code == 200:
-            # Cover file names change with their content, so they never go stale.
+        elif path.startswith(("/covers/", "/photos/")) and response.status_code == 200:
+            # Cover and photo file names change with their content, so they never go stale.
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
 

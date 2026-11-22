@@ -37,6 +37,7 @@
       </a>
 
       <nav class="mainnav" aria-label="Sections">
+        <a href="#/authors" data-nav="authors">Authors</a>
         <a href="#/budget" data-nav="budget">Budget</a>
         <a href="#/stats" data-nav="stats">Stats</a>
         <a href="#/data" data-nav="data">Backup</a>
@@ -233,6 +234,70 @@
       <footer class="dialog-foot">
         <button type="button" class="btn btn-ghost" data-close>Cancel</button>
         <button type="submit" class="btn btn-primary">Save copy</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Edit an author -->
+  <dialog id="author-dialog" class="dialog" aria-labelledby="author-dialog-title">
+    <form id="author-form" method="dialog" novalidate>
+      <header class="dialog-head">
+        <h2 id="author-dialog-title">Edit author</h2>
+        <button type="button" class="btn btn-icon btn-ghost" data-close aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body form-grid">
+        <div class="field span-2 photo-field">
+          <span id="a-photo-preview"></span>
+          <div class="photo-controls">
+            <label for="a-photo">Photo</label>
+            <input id="a-photo" type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" aria-describedby="a-photo-hint">
+            <p class="hint" id="a-photo-hint" aria-live="polite"></p>
+            <div><button type="button" class="btn btn-ghost btn-sm" id="a-photo-remove">Remove photo</button></div>
+          </div>
+        </div>
+        <div class="field span-2">
+          <label for="a-name">Name <span class="req" aria-hidden="true">*</span></label>
+          <input id="a-name" name="name" required maxlength="255">
+          <p class="hint">Renaming changes it on all their books.</p>
+        </div>
+        <div class="field">
+          <label for="a-origin">Nationality</label>
+          <input id="a-origin" name="origin" maxlength="100" placeholder="Argentina">
+        </div>
+        <div class="field">
+          <label for="a-gender">Gender</label>
+          <input id="a-gender" name="gender" maxlength="50" list="genders-list">
+          <datalist id="genders-list">
+            <option value="female"></option>
+            <option value="male"></option>
+            <option value="non-binary"></option>
+          </datalist>
+        </div>
+        <div class="field span-2">
+          <label for="a-languages">Languages they write in</label>
+          <input id="a-languages" name="languages" placeholder="Spanish, English">
+        </div>
+        <div class="field">
+          <label for="a-born">Year of birth</label>
+          <input id="a-born" name="year_born" type="number" min="-3000" max="3000" aria-describedby="a-years-hint">
+        </div>
+        <div class="field">
+          <label for="a-died">Year of death</label>
+          <input id="a-died" name="year_deceased" type="number" min="-3000" max="3000" placeholder="Still alive" aria-describedby="a-years-hint">
+        </div>
+        <p class="hint span-2" id="a-years-hint">Years before the common era are negative (−43 for Ovid). Their age is worked out from these.</p>
+        <div class="field span-2">
+          <label for="a-description">Description</label>
+          <textarea id="a-description" name="description" rows="4" placeholder="Who they are, what they write about…"></textarea>
+        </div>
+        <p class="span-2 hint">Genres come from the tags of their books.</p>
+        <p class="form-error span-2" role="alert" hidden></p>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save author</button>
       </footer>
     </form>
   </dialog>

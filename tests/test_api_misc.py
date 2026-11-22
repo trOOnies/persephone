@@ -41,10 +41,22 @@ def test_openapi_schema(client):
 def test_facets(client, add_book):
     add_book("A", authors=["Ovid", "Homer"], tags=["poetry", "myth"])
     add_book("B", authors=["Homer"], tags=["myth"])
-    no_details = {"gender": None, "origin": None, "year_born": None, "year_deceased": None}
-    assert client.get("/api/authors").json() == [
-        {"name": "Homer", "count": 2, **no_details},
-        {"name": "Ovid", "count": 1, **no_details},
+    no_details = {
+        "gender": None,
+        "origin": None,
+        "languages": [],
+        "year_born": None,
+        "year_deceased": None,
+        "description": None,
+        "photo": None,
+        "age": None,
+    }
+    authors = client.get("/api/authors").json()
+    for author in authors:
+        del author["id"]
+    assert authors == [
+        {"name": "Homer", "count": 2, "genres": ["myth", "poetry"], **no_details},
+        {"name": "Ovid", "count": 1, "genres": ["myth", "poetry"], **no_details},
     ]
     assert client.get("/api/tags").json() == [
         {"name": "myth", "count": 2},

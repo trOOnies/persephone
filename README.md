@@ -35,7 +35,14 @@ are at <http://127.0.0.1:8000/docs>.
   width), with the same pager above and below the books.
 - **Book page:** reading status (dates are filled in when you start or finish a
   book), half-star rating (mouse or arrow keys), favorite, start/finish dates,
-  review and notes, tags, and full details.
+  review and notes, tags, and full details, plus an *About the author* box
+  linking to each author's page.
+- **Authors** tab: everyone who wrote one of your books, searchable by name,
+  nationality, language or genre. Each author's page shows their books (in the
+  order they first came out) and their photo, nationality, languages, gender,
+  years of birth and death, age (now, or at death) and description. Photos are
+  uploaded from the page, must be square and are shown as circles; they are
+  kept in `local/photos/` and are not part of backups. Their genres are the most used tags of their books.
 - **Ownership:** any number of copies per book, each with an owner, format
   (hardcover, paperback, e-book, audiobook, other), location, acquisition date,
   notes and who it is *lent to*. A book without copies is on the wishlist.
@@ -95,9 +102,11 @@ Put your files in `info/` (git-ignored, as it holds personal data):
   frank-herbert:
     name: Frank Herbert
     gender: male
-    origin: United States
+    origin: United States  # nationality
+    languages: [English]
     year_born: 1920
     year_deceased: 1986    # leave out for living authors
+    description: Journalist and ecologist before he wrote Dune.
 
   # publishers.yaml: id -> name, or id -> details
   ace:
@@ -188,6 +197,7 @@ src/persephone/
   services.py     business logic shared by the API and the CLIs
   budget.py       Budget tab: carts, prices and their effect on ownership
   covers.py       local copies of the book covers
+  photos.py       square author photos (upload checks)
   models.py       SQLAlchemy models (Book, Author, Publisher, Tag, Copy, Cart)
   schemas.py      Pydantic request/response models and validation
   importer.py     info/ importer (YAML, Goodreads, CSV, JSON)
@@ -204,7 +214,9 @@ tests/            pytest suite
 `GET/POST /api/books` (filters: `q status favorite owned owner author tag lent
 min_rating`, `sort`, `order`, `limit`, `offset`) ·
 `GET/PATCH/DELETE /api/books/{id}` · `POST /api/books/{id}/copies` ·
-`PATCH/DELETE /api/copies/{id}` · `GET /api/authors | /api/publishers | /api/tags |
+`PATCH/DELETE /api/copies/{id}` · `GET/PATCH /api/authors/{id}` ·
+`PUT/DELETE /api/authors/{id}/photo` (the image as the body) ·
+`GET /api/authors | /api/publishers | /api/tags |
 /api/owners | /api/stats | /api/config` (authors and publishers include their details) · `GET /api/lookup/isbn/{isbn}` ·
 `GET /api/carts | /api/carts/active | /api/carts/{id}` · `POST /api/carts/active/items` ·
 `PATCH/DELETE /api/carts/{id}` · `POST /api/carts/{id}/save | buy | edit` ·
