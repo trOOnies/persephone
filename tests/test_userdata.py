@@ -36,7 +36,7 @@ def test_export_format(client, add_book, session):
     assert book["copies"] == [
         {
             "owner": "Me",
-            "format": "hardcover",
+            "format": "physical",
             "location": "Study",
             "acquired_on": None,
             "lent_to": None,
@@ -44,7 +44,7 @@ def test_export_format(client, add_book, session):
         },
         {
             "owner": "Demeter",
-            "format": "paperback",
+            "format": "physical",
             "location": None,
             "acquired_on": None,
             "lent_to": None,

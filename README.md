@@ -34,7 +34,8 @@ are at <http://127.0.0.1:8000/docs>.
   page (10 columns x 5 rows on a full-width 1920px window, 5 columns at half
   width), with the same pager above and below the books.
 - **Book page:** reading status (dates are filled in when you start or finish a
-  book), half-star rating (mouse or arrow keys), favorite, start/finish dates,
+  book), pages progress for owned books with a page count (reaching the last
+  page, or typing more, marks the book read, with sparkles), half-star rating (mouse or arrow keys), favorite, start/finish dates,
   review and notes, tags, and full details, plus an *About the author* box
   linking to each author's page.
 - **Authors** tab: everyone who wrote one of your books, searchable by name,
@@ -43,8 +44,9 @@ are at <http://127.0.0.1:8000/docs>.
   years of birth and death, age (now, or at death) and description. Photos are
   uploaded from the page, must be square and are shown as circles; they are
   kept in `local/photos/` and are not part of backups. Their genres are the most used tags of their books.
-- **Ownership:** any number of copies per book, each with an owner, format
-  (hardcover, paperback, e-book, audiobook, other), location, acquisition date,
+- **Ownership:** any number of copies per book, each with an owner, a kind
+  (Physical, PDF, EPUB or Online; older formats like `hardcover` or `ebook` are
+  still accepted and converted), location, acquisition date,
   notes and who it is *lent to*. A book without copies is on the wishlist.
 - **Budget** tab: an active cart of books with a price, an optional discount
   per book and optional shipping per cart, plus a cart history. Carts can be
@@ -59,7 +61,8 @@ are at <http://127.0.0.1:8000/docs>.
   and plus buttons on each cover mark favorites and wanted books, and the library
   can be filtered by both.
 - **Stats** (status counts, rating distribution, books
-  finished per year, top authors and tags, copies per owner and format).
+  finished per year, pages read in total and per month (from progress updates),
+  books being read with their progress, top authors and tags, copies per owner and format).
 - **ISBN lookup** on [Open Library](https://openlibrary.org) to fill in the
   add-book form, plus Open Library covers for books that have an ISBN.
   Turn both off with `PERSEPHONE_OPENLIBRARY=0`.
@@ -129,7 +132,7 @@ Put your files in `info/` (git-ignored, as it holds personal data):
     tags: [sci-fi]
     finished_on: 2023-02-14
     copies:
-      - {owner: Demeter, format: hardcover, location: Study, lent_to: Hecate}
+      - {owner: Demeter, format: physical, location: Study, lent_to: Hecate}
   ```
 
   Books take the same field names as the CSV columns below, plus

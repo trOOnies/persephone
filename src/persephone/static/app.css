@@ -833,6 +833,66 @@ fieldset {
 .status-row { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
 .status-row + .status-row { margin-top: 12px; }
 .status-label { min-width: 6.5em; color: var(--ink-muted); font-size: 0.82rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.reading-now { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.reading-now a { font-family: var(--font-serif); font-weight: 600; }
+.reading-now .muted { color: var(--ink-muted); font-size: 0.88rem; }
+.reading-now-bar { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.reading-now-bar .progress { flex: 1; height: 8px; }
+
+.chips-divider { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--line); }
+
+/* Pages progress: a bar, and the pages read to type in. */
+.progress-main { display: grid; gap: 8px; flex: 1 1 280px; min-width: 0; }
+.progress {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--surface-sunk);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+  overflow: hidden;
+}
+.progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--primary), var(--green-500));
+  transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.progress.is-done .progress-fill { background: linear-gradient(90deg, var(--gold-600), var(--gold), var(--gold-600)); }
+/* Finishing: a shine sweeps across the full bar. */
+.progress.is-celebrating .progress-fill {
+  background: linear-gradient(100deg, var(--gold-600) 20%, #fff4c2 45%, var(--gold) 55%, var(--gold-600) 80%);
+  background-size: 250% 100%;
+  animation: progress-shine 1.2s ease-out;
+}
+@keyframes progress-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.progress-form { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.92rem; }
+.progress-form label { color: var(--ink-soft); }
+.progress-form input { width: 7em; min-height: 32px; padding: 4px 8px; }
+.progress-of { color: var(--ink-muted); }
+.progress-of strong { color: var(--ink); }
+
+/* Sparkles, placed at the center of what they celebrate (see sparkle()). */
+.sparkles { position: fixed; z-index: 1000; width: 0; height: 0; pointer-events: none; }
+.sparkles span {
+  position: absolute;
+  left: calc(var(--size) / -2);
+  top: calc(var(--size) / -2);
+  width: var(--size);
+  height: var(--size);
+  background: currentColor;
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+  filter: drop-shadow(0 0 4px currentColor);
+  opacity: 0;
+  animation: sparkle 1.1s cubic-bezier(0.15, 0.7, 0.3, 1) var(--delay) forwards;
+}
+@keyframes sparkle {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.2) rotate(0deg); }
+  15% { opacity: 1; }
+  60% { opacity: 1; transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--spin)); }
+  100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + 30px)) scale(0.3) rotate(calc(var(--spin) * 2)); }
+}
+
 .dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
 
 .description { white-space: pre-line; color: var(--ink-soft); }

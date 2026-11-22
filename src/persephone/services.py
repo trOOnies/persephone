@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -10,7 +11,17 @@ from typing import Literal
 from sqlalchemy import Select, case, delete, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from persephone.models import Author, Book, BookAuthor, Copy, Publisher, Tag, book_tags, utcnow
+from persephone.models import (
+    Author,
+    Book,
+    BookAuthor,
+    Copy,
+    PageLog,
+    Publisher,
+    Tag,
+    book_tags,
+    utcnow,
+)
 from persephone.schemas import (
     AuthorDetails,
     AuthorOut,
@@ -20,9 +31,11 @@ from persephone.schemas import (
     CopyCreate,
     CopyUpdate,
     Format,
+    MonthCount,
     NameCount,
     PublisherDetails,
     PublisherOut,
+    ReadingProgress,
     Stats,
     Status,
     YearCount,
@@ -57,7 +70,16 @@ CATALOG_FIELDS = (
 AUTHOR_FIELDS = ("gender", "origin", "languages", "year_born", "year_deceased", "description")
 GENRES_PER_AUTHOR = 5
 PUBLISHER_FIELDS = ("origin", "year_created", "year_closed")
-PERSONAL_FIELDS = ("status", "rating", "favorite", "wanted", "started_on", "finished_on", "review")
+PERSONAL_FIELDS = (
+    "status",
+    "rating",
+    "pages_read",
+    "favorite",
+    "wanted",
+    "started_on",
+    "finished_on",
+    "review",
+)
 COPY_FIELDS = ("owner", "format", "location", "acquired_on", "lent_to", "notes")
 
 SortKey = Literal["shelf", "title", "author", "added", "updated", "rating", "year", "finished"]
@@ -161,6 +183,44 @@ def sync_ownership(book: Book) -> None:
 NOT_OWNED_STATUS = "only owned books have a reading status: add a copy first"
 
 
+def sync_progress(book: Book, *, progress_changed: bool = False) -> None:
+    """Keep the pages read and the reading status consistent.
+
+    Progress never goes past the book's pages. Reaching the last page marks an
+    owned book read (finished today, unless it has a date); any progress short
+    of that starts it. Marking a book read fills its progress.
+    """
+    pages = book.pages
+    if pages is None:
+        return
+    if book.pages_read is not None and book.pages_read > pages:
+        book.pages_read = pages
+    if not book.copies:
+        return  # only owned books have a reading status
+    if progress_changed and book.pages_read is not None:
+        if book.pages_read == pages:
+            book.status = Status.READ.value
+            book.finished_on = book.finished_on or dt.date.today()
+        elif book.pages_read > 0 and book.status in (None, Status.TO_READ.value):
+            book.status = Status.READING.value
+            book.started_on = book.started_on or dt.date.today()
+    elif book.status == Status.READ.value:
+        book.pages_read = pages
+
+
+def log_pages(session: Session, book: Book, before: int) -> None:
+    """Record today's change of the book's progress (for the pages-per-month chart)."""
+    delta = (book.pages_read or 0) - before
+    if not delta or book.id is None:
+        return
+    today = dt.date.today()
+    entry = session.scalar(select(PageLog).where(PageLog.book_id == book.id, PageLog.day == today))
+    if entry is None:
+        session.add(PageLog(book_id=book.id, day=today, pages=delta))
+    else:
+        entry.pages += delta
+
+
 def create_book(
     session: Session, data: BookCreate, default_owner: str, *, strict: bool = True
 ) -> Book:
@@ -177,6 +237,7 @@ def create_book(
     set_tags(session, book, data.tags)
     book.copies = [_new_copy(copy, default_owner) for copy in data.copies]
     sync_ownership(book)
+    sync_progress(book, progress_changed=data.pages_read is not None)
     session.flush()
     return book
 
@@ -199,6 +260,7 @@ def update_book(session: Session, book: Book, data: BookUpdate, default_owner: s
     if started and finished and finished < started:
         raise ValueError("finished_on cannot be before started_on")
 
+    pages_before = book.pages_read or 0
     for name, value in changes.items():
         setattr(book, name, _value(value))
     if ownership != book.ownership:
@@ -208,6 +270,8 @@ def update_book(session: Session, book: Book, data: BookUpdate, default_owner: s
             book.copies.clear()  # delete-orphan removes them
             book.wanted = ownership == "wanted"
     sync_ownership(book)
+    sync_progress(book, progress_changed="pages_read" in changes)
+    log_pages(session, book, pages_before)
     if authors is not None:
         set_authors(session, book, authors)
     if tags is not None:
@@ -500,6 +564,27 @@ def _counts(session: Session, column, model, where=None) -> dict[str, int]:
     return {str(_value(key)): count for key, count in rows}
 
 
+def pages_per_month(session: Session, months: int = 12) -> list[MonthCount]:
+    """Pages read in each of the last ``months`` months (this one included), oldest first."""
+    today = dt.date.today()
+    keys = []
+    year, month = today.year, today.month
+    for _ in range(months):
+        keys.append(f"{year:04d}-{month:02d}")
+        year, month = (year, month - 1) if month > 1 else (year - 1, 12)
+    keys.reverse()
+    first = dt.date(int(keys[0][:4]), int(keys[0][5:]), 1)
+    totals = dict.fromkeys(keys, 0)
+    for day, pages in session.execute(
+        select(PageLog.day, PageLog.pages).where(PageLog.day >= first)
+    ):
+        key = f"{day.year:04d}-{day.month:02d}"
+        if key in totals:
+            totals[key] += pages
+    # A correction can take more pages off a month than it gained: never below zero.
+    return [MonthCount(month=key, pages=max(0, pages)) for key, pages in totals.items()]
+
+
 def stats(session: Session) -> Stats:
     total = session.scalar(select(func.count(Book.id))) or 0
     owned = session.scalar(select(func.count(Book.id)).where(Book.copies.any())) or 0
@@ -507,12 +592,11 @@ def stats(session: Session) -> Stats:
     favorites = session.scalar(select(func.count(Book.id)).where(Book.favorite)) or 0
     wanted = session.scalar(select(func.count(Book.id)).where(Book.wanted)) or 0
     rated, average = session.execute(select(func.count(Book.rating), func.avg(Book.rating))).one()
-    pages_read = (
-        session.scalar(
-            select(func.coalesce(func.sum(Book.pages), 0)).where(Book.status == Status.READ.value)
-        )
-        or 0
+    # Read books count whole, even those marked read before progress was tracked.
+    progress = func.coalesce(
+        Book.pages_read, case((Book.status == Status.READ.value, Book.pages), else_=0)
     )
+    pages_read = session.scalar(select(func.coalesce(func.sum(progress), 0))) or 0
 
     by_status = {status.value: 0 for status in Status}
     by_status.update(_counts(session, Book.status, Book, where=Book.status.is_not(None)))
@@ -548,6 +632,22 @@ def stats(session: Session) -> Stats:
         rated=rated,
         average_rating=round(average, 2) if average is not None else None,
         pages_read=pages_read,
+        pages_per_month=pages_per_month(session),
+        reading_now=[
+            ReadingProgress(
+                id=book.id,
+                title=book.title,
+                authors=book.authors,
+                pages=book.pages,
+                pages_read=book.pages_read,
+            )
+            for book in session.scalars(
+                select(Book)
+                .options(*book_load_options())
+                .where(Book.status == Status.READING.value)
+                .order_by(Book.started_on.desc(), func.lower(Book.title))
+            ).unique()
+        ],
         by_status=by_status,
         rating_distribution=rating_distribution,
         read_per_year=[YearCount(year=y, count=c) for y, c in sorted(per_year.items())],
@@ -641,7 +741,7 @@ def merge_book(
         for name in PERSONAL_FIELDS:
             assign(name, getattr(data, name))
     else:
-        for name in ("rating", "started_on", "finished_on", "review"):
+        for name in ("rating", "pages_read", "started_on", "finished_on", "review"):
             if getattr(data, name) is not None and getattr(book, name) is None:
                 assign(name, getattr(data, name))
         if book.status is None and data.status is not None:
@@ -665,6 +765,7 @@ def merge_book(
 
     # Older exports and other apps may give a reading status to books nobody owns.
     sync_ownership(book)
+    sync_progress(book)
     changed = changed or statuses != (book.status, book.wanted)
 
     if changed:

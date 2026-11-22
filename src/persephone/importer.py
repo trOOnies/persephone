@@ -139,18 +139,15 @@ def _status(value: Any) -> Status | None:
 
 
 def _format(value: Any) -> Format:
+    """The kind of copy, from a binding or format name ("Kindle Edition", "tapa dura"...)."""
     text = (_text(value) or "").casefold()
-    if "audio" in text:
-        return Format.AUDIOBOOK
+    if "pdf" in text:
+        return Format.PDF
     if any(word in text for word in ("kindle", "ebook", "e-book", "epub", "digital", "nook")):
-        return Format.EBOOK
-    if "hard" in text or "tapa dura" in text:
-        return Format.HARDCOVER
-    if "paper" in text or "rústica" in text or "rustica" in text or "bolsillo" in text:
-        return Format.PAPERBACK
-    if not text:
-        return Format.PAPERBACK
-    return Format.OTHER
+        return Format.EPUB
+    if any(word in text for word in ("online", "web", "audio", "ao3", "wattpad", "fanfiction")):
+        return Format.ONLINE
+    return Format.PHYSICAL
 
 
 _SERIES_IN_TITLE = re.compile(r"^(?P<title>.+?)\s*\((?P<series>[^()]+?),?\s*#(?P<index>[\d.]+)\)$")

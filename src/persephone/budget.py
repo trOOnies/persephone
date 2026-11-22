@@ -171,7 +171,7 @@ def _mark_owned(session: Session, cart: Cart, owner: str, today: dt.date) -> Non
     for item in cart.items:
         if not item.book.copies:
             item.book.copies.append(
-                Copy(owner=owner, format="paperback", acquired_on=today, notes=f"Cart #{cart.id}")
+                Copy(owner=owner, format="physical", acquired_on=today, notes=f"Cart #{cart.id}")
             )
             sync_ownership(item.book)
             item.book.updated_at = utcnow()

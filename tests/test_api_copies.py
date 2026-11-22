@@ -12,7 +12,7 @@ def test_add_update_delete_copy(client, add_book):
         "id": copy["id"],
         "book_id": book["id"],
         "owner": "Me",
-        "format": "ebook",
+        "format": "epub",  # "ebook" is an old name
         "location": None,
         "acquired_on": "2025-01-05",
         "lent_to": None,
@@ -40,7 +40,7 @@ def test_copy_validation(client, add_book):
     url = f"/api/books/{book['id']}/copies"
     assert client.post(url, json={"format": "scroll"}).status_code == 422
     copy = client.post(url, json={"owner": "Demeter"}).json()
-    assert copy["format"] == "paperback"
+    assert copy["format"] == "physical"
     assert client.patch(f"/api/copies/{copy['id']}", json={"owner": ""}).status_code == 422
     assert client.patch(f"/api/copies/{copy['id']}", json={"format": None}).status_code == 422
 

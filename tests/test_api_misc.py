@@ -120,9 +120,8 @@ def test_stats(client, add_book):
         {"name": "Demeter", "count": 1},
         {"name": "Me", "count": 3},
     ]
-    assert stats["copies_by_format"]["hardcover"] == 1
-    assert stats["copies_by_format"]["paperback"] == 3
-    assert stats["copies_by_format"]["ebook"] == 0
+    assert stats["copies_by_format"]["physical"] == 4
+    assert stats["copies_by_format"]["epub"] == 0
     assert stats["lent_out"] == 1
     assert stats["top_authors"] == [{"name": "Ovid", "count": 2}]
     assert stats["top_tags"] == [{"name": "myth", "count": 1}]

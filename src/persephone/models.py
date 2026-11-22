@@ -154,6 +154,7 @@ class Book(Base):
     # Personal data
     status: Mapped[str | None] = mapped_column(String(20), index=True)  # None: not chosen yet
     rating: Mapped[float | None] = mapped_column(Float)
+    pages_read: Mapped[int | None] = mapped_column(Integer)  # reading progress
     favorite: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     # Would like to get it. Only for books without copies: owning one clears it.
     wanted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", index=True)
@@ -213,13 +214,27 @@ class Copy(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), index=True)
     owner: Mapped[str] = mapped_column(String(100), index=True)
-    format: Mapped[str] = mapped_column(String(20), default="paperback")
+    format: Mapped[str] = mapped_column(String(20), default="physical")
     location: Mapped[str | None] = mapped_column(String(255))
     acquired_on: Mapped[dt.date | None] = mapped_column(Date)
     lent_to: Mapped[str | None] = mapped_column(String(100))
     notes: Mapped[str | None] = mapped_column(Text)
 
     book: Mapped[Book] = relationship(back_populates="copies")
+
+
+class PageLog(Base):
+    """Pages read on a day: the change of a book's progress, summed per book and day.
+
+    Feeds the pages-per-month chart in Stats. Corrections can be negative.
+    """
+
+    __tablename__ = "page_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), index=True)
+    day: Mapped[dt.date] = mapped_column(Date, index=True)
+    pages: Mapped[int] = mapped_column(Integer)
 
 
 class Cart(Base):

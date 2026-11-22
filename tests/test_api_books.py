@@ -28,7 +28,7 @@ def test_create_and_get_book(client):
     assert book["tags"] == ["mythology"]
     assert book["owned"] is True
     assert book["copies"][0]["owner"] == "Me"  # the default owner
-    assert book["copies"][0]["format"] == "hardcover"
+    assert book["copies"][0]["format"] == "physical"  # "hardcover" is an old name
 
     fetched = client.get(f"/api/books/{book['id']}").json()
     assert fetched == book

@@ -54,6 +54,7 @@ def _upgrade(engine: Engine) -> None:
     if columns["status"][3]:  # NOT NULL: books had to start as "to_read"
         _rebuild_table(engine, "books")
     _add_missing_columns(engine)
+    _rename_copy_formats(engine)
 
 
 def _add_missing_columns(engine: Engine) -> None:
@@ -79,6 +80,17 @@ def _add_missing_columns(engine: Engine) -> None:
                         f"ALTER TABLE {table.name} ADD COLUMN {column.name} {kind} "
                         f"NOT NULL DEFAULT {default}"
                     )
+
+
+def _rename_copy_formats(engine: Engine) -> None:
+    """Copy formats of older versions become the four kinds of copy (physical, PDF...)."""
+    from persephone.schemas import LEGACY_FORMATS
+
+    with engine.begin() as connection:
+        for old, new in LEGACY_FORMATS.items():
+            connection.exec_driver_sql(
+                "UPDATE copies SET format = ? WHERE format = ?", (new.value, old)
+            )
 
 
 def _rebuild_table(engine: Engine, name: str) -> None:

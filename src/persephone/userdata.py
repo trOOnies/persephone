@@ -63,6 +63,7 @@ _BOOK_KEYS = (
     "tags",
     "status",
     "rating",
+    "pages_read",
     "favorite",
     "wanted",
     "started_on",

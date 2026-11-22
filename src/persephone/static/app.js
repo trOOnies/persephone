@@ -3,13 +3,9 @@
 // Two statuses: ownership first, then (only for owned books) the reading status.
 const OWNERSHIP = { wanted: "Wanted", owned: "Owned" };
 const STATUS = { to_read: "To read", reading: "Reading", read: "Read", abandoned: "Abandoned" };
-const FORMATS = {
-  hardcover: "Hardcover",
-  paperback: "Paperback",
-  ebook: "E-book",
-  audiobook: "Audiobook",
-  other: "Other",
-};
+// The kinds of copy: "Owned" is one of these (a fanfic you read on the web is an Online copy).
+const FORMATS = { physical: "Physical", pdf: "PDF", epub: "EPUB", online: "Online" };
+const FORMAT_ICONS = { physical: "book", pdf: "file", epub: "tablet", online: "globe" };
 const SORTS = {
   shelf: { label: "Favorites, owned, A–Z", order: "asc" },
   title: { label: "Title", order: "asc" },
@@ -79,6 +75,8 @@ function icon(name) {
     download: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
     upload: '<path d="M12 20V9M7 14l5-5 5 5M5 4h14"/>',
     return: '<path d="M9 14l-4-4 4-4"/><path d="M5 10h9a5 5 0 0 1 0 10h-2"/>',
+    file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   };
   return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
@@ -826,7 +824,7 @@ function loadedBooks() {
 
 function isPlainCopy(copy) {
   // The copy "Owned" adds by itself: nothing in it is worth asking about.
-  return copy.owner === state.config.default_owner && copy.format === "paperback"
+  return copy.owner === state.config.default_owner
     && !copy.location && !copy.acquired_on && !copy.lent_to && !copy.notes;
 }
 
@@ -958,7 +956,7 @@ function renderBookDetail(book) {
           <div class="status-row">
             <span class="status-label" id="ownership-label">Ownership</span>
             <div class="status-picker chips" role="group" aria-labelledby="ownership-label">
-              ${pickerChips(OWNERSHIP, book.ownership, "ownership")}
+              ${ownershipChips(book)}
             </div>
           </div>
           ${book.owned ? `<div class="status-row">
@@ -967,6 +965,7 @@ function renderBookDetail(book) {
               ${pickerChips(STATUS, book.status, "status")}
             </div>
           </div>` : ""}
+          ${book.owned && book.pages ? progressHtml(book) : ""}
           <div class="rating-row" style="margin-top:16px">
             <span class="rating-input" role="slider" tabindex="0" data-key="rating" aria-label="Your rating"
               aria-valuemin="0" aria-valuemax="5" aria-valuenow="${book.rating || 0}" aria-valuetext="${esc(ratingText(book.rating))}">
@@ -1074,8 +1073,94 @@ function pickerChips(options, current, kind) {
     data-set-${kind}="${k}" aria-pressed="${current === k}">${esc(label)}</button>`).join("");
 }
 
+// ---------------------------------------------------------- pages progress --
+
+// Books marked read before progress was tracked count as finished.
+function pagesRead(book) {
+  return book.pages_read ?? (book.status === "read" ? book.pages : 0);
+}
+
+function progressHtml(book) {
+  const read = Math.min(pagesRead(book), book.pages);
+  const pct = Math.round((read / book.pages) * 100);
+  const text = `${read.toLocaleString()} of ${plural(book.pages, "page")}`;
+  return `
+    <div class="status-row progress-row">
+      <span class="status-label" id="progress-label">Pages</span>
+      <div class="progress-main">
+        <div class="progress${read >= book.pages ? " is-done" : ""}" role="progressbar" aria-labelledby="progress-label"
+          aria-valuemin="0" aria-valuemax="${book.pages}" aria-valuenow="${read}" aria-valuetext="${esc(`${text}, ${pct}%`)}">
+          <span class="progress-fill" style="width:${pct}%"></span>
+        </div>
+        <form class="progress-form" id="progress-form">
+          <label for="d-pages-read">Pages read</label>
+          <input type="number" id="d-pages-read" name="pages_read" data-key="pages-read" min="0" step="1"
+            inputmode="numeric" value="${read}" required>
+          <span class="progress-of">of ${book.pages.toLocaleString()} · <strong>${pct}%</strong></span>
+          <button type="submit" class="btn btn-secondary btn-sm" data-key="save-progress">Update</button>
+        </form>
+      </div>
+    </div>`;
+}
+
+async function saveProgress(form) {
+  const book = state.book;
+  const input = form.elements.pages_read;
+  const value = Number(input.value);
+  if (input.value === "" || !Number.isInteger(value) || value < 0) {
+    toast("Type the number of pages you have read, like 120.", { error: true });
+    input.focus();
+    return;
+  }
+  const wasRead = book.status === "read";
+  const updated = await patchBook({ pages_read: value });
+  if (!updated) return;
+  const capped = value > updated.pages ? ` (the book has ${plural(updated.pages, "page")})` : "";
+  if (updated.status === "read" && !wasRead) {
+    toast(`Finished “${updated.title}”! Marked as read${capped}. ✨`);
+    sparkle($(".progress", view));
+  } else if (updated.status === "reading" && book.status !== "reading") {
+    toast(`Page ${updated.pages_read} of ${updated.pages}: marked as reading`);
+  } else {
+    toast(`Progress saved: ${plural(updated.pages_read, "page")}${capped}`);
+  }
+}
+
+// A burst of sparkles over an element, to celebrate finishing a book.
+function sparkle(target) {
+  if (!target || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const rect = target.getBoundingClientRect();
+  const burst = document.createElement("div");
+  burst.className = "sparkles";
+  burst.setAttribute("aria-hidden", "true");
+  burst.style.left = `${rect.left + rect.width / 2}px`;
+  burst.style.top = `${rect.top + rect.height / 2}px`;
+  const colors = ["var(--gold)", "var(--accent)", "var(--primary)", "#fff4c2"];
+  for (let i = 0; i < 36; i++) {
+    const spark = document.createElement("span");
+    const angle = (i / 36) * Math.PI * 2 + Math.random() * 0.4;
+    const reach = 50 + Math.random() * Math.max(80, rect.width / 2.2);
+    spark.style.cssText = `--dx:${Math.cos(angle) * reach}px;--dy:${Math.sin(angle) * reach * 0.6 - 20}px;`
+      + `--size:${8 + Math.random() * 12}px;--delay:${Math.random() * 180}ms;--spin:${Math.random() * 180 - 90}deg;color:${colors[i % colors.length]}`;
+    burst.append(spark);
+  }
+  document.body.append(burst);
+  target.classList.add("is-celebrating");
+  setTimeout(() => { burst.remove(); target.classList.remove("is-celebrating"); }, 1600);
+}
+
+// Wanted, or owned as one or more kinds of copy: each kind pressed has a copy.
+function ownershipChips(book) {
+  const kinds = new Set(book.copies.map((c) => c.format));
+  const chip = (key, label, pressed) => `<button type="button" class="chip" data-key="ownership-${key}"
+    data-set-ownership="${key}" aria-pressed="${pressed}">${esc(label)}</button>`;
+  return chip("wanted", OWNERSHIP.wanted, book.wanted)
+    + '<span class="chips-divider" aria-hidden="true"></span>'
+    + Object.entries(FORMATS).map(([k, label]) => chip(k, label, kinds.has(k))).join("");
+}
+
 function copyHtml(copy) {
-  const iconName = copy.format === "ebook" ? "tablet" : copy.format === "audiobook" ? "headphones" : "book";
+  const iconName = FORMAT_ICONS[copy.format] || "book";
   const details = [copy.location, copy.acquired_on && `acquired ${formatDate(copy.acquired_on)}`].filter(Boolean).join(" · ");
   return `
     <div class="copy">
@@ -1105,6 +1190,31 @@ async function patchBook(changes, successMessage) {
     toast(error.message, { error: true });
     renderBookDetail(book); // put the controls back the way they were
     return null;
+  }
+}
+
+async function chooseOwnership(choice) {
+  const book = state.book;
+  if (choice === "wanted") { setOwnership(book.wanted ? "" : "wanted"); return; }
+  const ofKind = book.copies.filter((c) => c.format === choice);
+  const label = FORMATS[choice];
+  try {
+    if (!ofKind.length) {
+      await api(`/books/${book.id}/copies`, { method: "POST", body: { format: choice } });
+      toast(book.owned ? `Added a ${label} copy` : `Owned as ${label}. Edit the copy under Copies.`);
+    } else if (ofKind.length === book.copies.length) {
+      setOwnership(""); // its last kind of copy: no longer owned
+      return;
+    } else {
+      if (!ofKind.every(isPlainCopy)
+        && !(await confirmDialog(`Remove the ${label} ${ofKind.length > 1 ? "copies" : "copy"} of “${book.title}”?`, "Remove"))) return;
+      for (const copy of ofKind) await api(`/copies/${copy.id}`, { method: "DELETE" });
+      toast(`${label} ${ofKind.length > 1 ? "copies" : "copy"} removed`);
+    }
+    renderBookDetail(await api(`/books/${book.id}`));
+  } catch (error) {
+    toast(error.message, { error: true });
+    renderBookDetail(await api(`/books/${book.id}`).catch(() => book));
   }
 }
 
@@ -1604,9 +1714,12 @@ async function openBookDialog(book = null) {
   bookForm.dataset.bookId = book ? book.id : "";
   $("#book-dialog-title").textContent = book ? "Edit book" : "Add a book";
   $(".new-only", bookForm).hidden = Boolean(book);
-  fillOptions($("#f-ownership"), { "": NONE_LABEL, ...OWNERSHIP }, "");
+  fillOptions($("#f-ownership"), {
+    "": NONE_LABEL,
+    wanted: OWNERSHIP.wanted,
+    ...Object.fromEntries(Object.entries(FORMATS).map(([k, label]) => [k, `Owned: ${label}`])),
+  }, "");
   fillOptions($("#f-status"), { "": NONE_LABEL, ...STATUS }, "");
-  fillOptions($("#f-format"), FORMATS, "paperback");
   syncOwnedFields();
   $("#isbn-lookup").hidden = !state.config.openlibrary;
   setIsbnHint(state.config.openlibrary ? "Type an ISBN and look it up to fill in the details." : "");
@@ -1626,8 +1739,9 @@ async function openBookDialog(book = null) {
 }
 
 function syncOwnedFields() {
-  const owned = $("#f-ownership").value === "owned";
-  for (const el of $$(".owned-only", bookForm)) el.hidden = !owned;
+  const kind = $("#f-ownership").value;
+  for (const el of $$(".owned-only", bookForm)) el.hidden = !FORMATS[kind];
+  $("#f-location").closest(".field").hidden = kind !== "physical"; // a shelf only holds physical books
 }
 
 function setIsbnHint(text, isError = false) {
@@ -1688,14 +1802,14 @@ function bookPayload(isNew) {
     description: els.description.value.trim() || null,
   };
   if (isNew) {
-    const owned = els.ownership.value === "owned";
+    const owned = Boolean(FORMATS[els.ownership.value]);
     payload.favorite = els.favorite.checked;
     payload.wanted = els.ownership.value === "wanted";
     payload.status = owned ? els.status.value || null : null;
     if (payload.status === "read") payload.finished_on = today();
     if (payload.status === "reading") payload.started_on = today();
     payload.copies = owned
-      ? [{ format: els.format.value, location: els.location.value.trim() || null }]
+      ? [{ format: els.ownership.value, location: els.location.value.trim() || null }]
       : [];
   }
   return payload;
@@ -1737,7 +1851,7 @@ async function openCopyDialog(copy = null) {
   showFormError(copyForm, "");
   copyForm.dataset.copyId = copy ? copy.id : "";
   $("#copy-dialog-title").textContent = copy ? "Edit copy" : "Add a copy";
-  fillOptions($("#c-format"), FORMATS, copy?.format || "paperback");
+  fillOptions($("#c-format"), FORMATS, copy?.format || "physical");
   const els = copyForm.elements;
   els.owner.value = copy?.owner || state.config.default_owner;
   els.location.value = copy?.location || "";
@@ -2055,6 +2169,7 @@ async function renderStats() {
     ["Wanted", s.wanted_books, "gold"],
     ["Average rating", s.average_rating ?? "–", "gold"],
     ["Pages read", s.pages_read.toLocaleString(), ""],
+    ["Pages this month", (s.pages_per_month.at(-1)?.pages ?? 0).toLocaleString(), "gold"],
     ["Lent out", s.lent_out, "accent"],
   ];
   const ratingBars = Object.entries(s.rating_distribution).map(([k, count]) => ({
@@ -2072,6 +2187,13 @@ async function renderStats() {
       yearBars.push({ label: (y - first) % every === 0 || y === last ? String(y) : "", tip: `${y}: ${plural(counts[y] || 0, "book")}`, value: counts[y] || 0 });
     }
   }
+  const monthName = (key, style) => new Date(Number(key.slice(0, 4)), Number(key.slice(5)) - 1, 1)
+    .toLocaleDateString(undefined, style);
+  const monthBars = s.pages_per_month.map((m) => ({
+    label: monthName(m.month, { month: "short" }),
+    tip: `${monthName(m.month, { month: "long", year: "numeric" })}: ${plural(m.pages, "page")}`,
+    value: m.pages,
+  }));
   const formats = Object.entries(s.copies_by_format)
     .filter(([, n]) => n > 0)
     .map(([k, n]) => ({ name: FORMATS[k] || k, count: n }));
@@ -2087,6 +2209,16 @@ async function renderStats() {
         <div class="status-tiles">
           ${Object.entries(STATUS).map(([k, label]) => `<a class="status-tile" href="#/?status=${k}"><span>${esc(label)}</span><strong>${s.by_status[k] || 0}</strong></a>`).join("")}
         </div>
+      </section>
+      <section class="panel">
+        <h2>Pages read per month</h2>
+        ${monthBars.some((m) => m.value)
+          ? `<p class="chart-note">${plural(monthBars.reduce((sum, m) => sum + m.value, 0), "page")} in the last 12 months.</p>${vbarsHtml(monthBars, "Pages read per month")}`
+          : '<p class="chart-note">Update the pages you have read on a book\'s page, and they add up here month by month.</p>'}
+      </section>
+      <section class="panel">
+        <h2>Reading now</h2>
+        ${s.reading_now.length ? `<ul class="reading-now">${s.reading_now.map(readingNowHtml).join("")}</ul>` : '<p class="chart-note">No book is marked “Reading” right now.</p>'}
       </section>
       <section class="panel">
         <h2>Ratings</h2>
@@ -2111,6 +2243,23 @@ async function renderStats() {
         ${formats.length ? `<h3 style="margin-top:18px">Copies by format</h3>${hbarsHtml(formats)}` : ""}
       </section>
     </div>`;
+}
+
+function readingNowHtml(book) {
+  const read = book.pages_read || 0;
+  const pct = book.pages ? Math.min(100, Math.round((read / book.pages) * 100)) : null;
+  return `
+    <li>
+      <a href="#/book/${book.id}">${esc(book.title)}</a>
+      ${book.authors.length ? `<span class="muted"> · ${esc(book.authors.join(", "))}</span>` : ""}
+      ${pct === null
+        ? '<div class="chart-note">No page count: add one with “Edit” to track it.</div>'
+        : `<div class="reading-now-bar">
+            <span class="progress" role="progressbar" aria-label="${esc(book.title)}" aria-valuemin="0" aria-valuemax="${book.pages}"
+              aria-valuenow="${read}" aria-valuetext="${esc(`${read} of ${book.pages} pages`)}"><span class="progress-fill" style="width:${pct}%"></span></span>
+            <span class="hbar-value">${pct}%</span>
+          </div>`}
+    </li>`;
 }
 
 function vbarsHtml(bars, label) {
@@ -2177,7 +2326,8 @@ function renderHelp() {
           <li>Got the book nearby? Type the <strong>ISBN</strong> (the number above the barcode) and press
             <span class="help-btn">Look up</span>. ✨ The title, author, cover and more <mark>fill themselves in</mark>.</li>
           <li>No ISBN? No problem. Just type the <strong>title</strong>. It's the only thing you <em>must</em> fill in.</li>
-          <li>Set <strong>Ownership</strong> to <span class="pill">Owned</span> if it's on your shelf, or
+          <li>Set <strong>Ownership</strong> to how you own it (<span class="pill">Physical</span>, <span class="pill">PDF</span>,
+            <span class="pill">EPUB</span> or <span class="pill">Online</span>), or
             <span class="pill status-wanted">Wanted</span> if you'd like to get it, then press <span class="help-btn">Save book</span>. 🎉</li>
         </ol>
         <p class="help-callout tip">💡 <strong>Tip:</strong> in the library, tap the <strong>＋</strong> on a cover
@@ -2188,14 +2338,18 @@ function renderHelp() {
         <h2>📖 Tracking your reading</h2>
         <p>Click any book to open its page. There you can:</p>
         <ul class="help-list">
-          <li>📦 Pick its <strong>ownership</strong>: <span class="pill status-wanted">Wanted</span>
-            or <span class="pill">Owned</span>. Owned means you have at least one copy: choosing it adds one for you,
-            and leaving it removes the copies (it asks first if you'd lose anything).</li>
+          <li>📦 Pick its <strong>ownership</strong>: <span class="pill status-wanted">Wanted</span>, or owned as
+            <span class="pill">Physical</span>, <span class="pill">PDF</span>, <span class="pill">EPUB</span> or
+            <span class="pill">Online</span> (a fanfic you read on the web is an Online book). Each kind you pick adds a copy
+            of that kind; unpicking it removes them (it asks first if you'd lose anything).</li>
           <li>🏷️ Owned books also get a <strong>reading status</strong>:
             <span class="pill">To read</span> <span class="pill status-reading">Reading</span>
             <span class="pill status-read">Read</span> <span class="pill status-abandoned">Abandoned</span>.
             Books start with none of these. Click a selected one again to unselect it.
             The <mark>start and finish dates are filled in for you</mark> when you start or finish a book.</li>
+          <li>📏 Books with a page count get a <strong>progress bar</strong>: type the pages you've read and press
+            <span class="help-btn">Update</span>. Reach the last page and the book is <mark>marked as read</mark>, with sparkles. ✨
+            Typing more pages than the book has just counts as finishing it.</li>
           <li>⭐ Give it a <strong>rating</strong> by clicking the stars. Half stars work too: click the left half of a star.</li>
           <li>❤️ Press <span class="help-btn">Add to favorites</span> (or tap the heart on its cover in the library). The <span class="help-btn">Favorites</span> filter shows only those.</li>
           <li>➕ The round button in a cover's top left corner cycles its ownership: plain <strong>＋</strong> (nothing),
@@ -2209,7 +2363,7 @@ function renderHelp() {
       <section class="help-section panel" id="help-copies">
         <h2>📚 Copies &amp; lending</h2>
         <p>Sharing a home library? Each book can have <mark>several copies, each with its own owner</mark>:
-          your paperback, someone else's e-book, an audiobook…</p>
+          your paperback, someone else's EPUB, a fanfic you read online…</p>
         <ul class="help-list">
           <li>➕ On a book's page, press <span class="help-btn">Add copy</span> and choose who owns it,
             the format and where it's kept (“living room shelf”, “Kindle”…).</li>
@@ -2266,7 +2420,8 @@ function renderHelp() {
       <section class="help-section panel" id="help-stats">
         <h2>📊 Stats</h2>
         <p>The <strong>Stats</strong> tab shows your reading life at a glance: how many books you've read,
-          <mark>books finished per year</mark>, how you rate them, your top authors and tags, and who owns what.</p>
+          <mark>books finished per year</mark>, <mark>pages read per month</mark>, the books you're reading now and how far along
+          you are, how you rate them, your top authors and tags, and who owns what.</p>
       </section>
 
       <section class="help-section panel" id="help-backup">
@@ -2503,8 +2658,7 @@ document.addEventListener("click", async (event) => {
 
   const ownershipButton = target.closest("[data-set-ownership]");
   if (ownershipButton) {
-    const chosen = ownershipButton.dataset.setOwnership;
-    setOwnership(chosen === state.book.ownership ? "" : chosen); // pressed again: back to nothing
+    chooseOwnership(ownershipButton.dataset.setOwnership);
     return;
   }
 
@@ -2570,6 +2724,11 @@ document.addEventListener("change", (event) => {
 });
 
 document.addEventListener("submit", (event) => {
+  if (event.target.id === "progress-form") {
+    event.preventDefault();
+    saveProgress(event.target);
+    return;
+  }
   if (event.target.id === "review-form") {
     event.preventDefault();
     patchBook({ review: event.target.elements.review.value.trim() || null }, "Notes saved");

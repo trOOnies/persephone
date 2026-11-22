@@ -35,11 +35,31 @@ class Status(str, Enum):
 
 
 class Format(str, Enum):
-    HARDCOVER = "hardcover"
-    PAPERBACK = "paperback"
-    EBOOK = "ebook"
-    AUDIOBOOK = "audiobook"
-    OTHER = "other"
+    """The kind of copy you own."""
+
+    PHYSICAL = "physical"
+    PDF = "pdf"
+    EPUB = "epub"
+    ONLINE = "online"  # read on the web, e.g. a fanfic
+
+
+#: Formats of older versions, still accepted (imports, backups, API clients).
+LEGACY_FORMATS = {
+    "hardcover": Format.PHYSICAL,
+    "paperback": Format.PHYSICAL,
+    "other": Format.PHYSICAL,
+    "ebook": Format.EPUB,
+    "audiobook": Format.ONLINE,  # streamed or downloaded: the closest of the four
+}
+
+
+def _legacy_format(value: Any) -> Any:
+    if isinstance(value, str):
+        return LEGACY_FORMATS.get(value.strip().lower(), value.strip().lower())
+    return value
+
+
+FormatIn = Annotated[Format, BeforeValidator(_legacy_format)]
 
 
 def _blank_to_none(value: Any) -> Any:
@@ -85,7 +105,7 @@ def _validate_isbn(value: str | None) -> str | None:
 
 
 class CopyBase(BaseModel):
-    format: Format = Format.PAPERBACK
+    format: FormatIn = Format.PHYSICAL
     location: OptStr = Field(default=None, max_length=255)
     acquired_on: dt.date | None = None
     lent_to: OptStr = Field(default=None, max_length=100)
@@ -98,7 +118,7 @@ class CopyCreate(CopyBase):
 
 class CopyUpdate(BaseModel):
     owner: OptStr = Field(default=None, max_length=100)
-    format: Format | None = None
+    format: FormatIn | None = None
     location: OptStr = Field(default=None, max_length=255)
     acquired_on: dt.date | None = None
     lent_to: OptStr = Field(default=None, max_length=100)
@@ -144,6 +164,12 @@ class _BookFields(BaseModel):
         default=None, max_length=1000, description="Where to read it online, if it is free"
     )
     rating: float | None = None
+    pages_read: int | None = Field(
+        default=None,
+        ge=0,
+        le=100_000,
+        description="Reading progress. Reaching ``pages`` caps it there and marks the book read",
+    )
     started_on: dt.date | None = None
     finished_on: dt.date | None = None
     review: OptStr = None
@@ -261,6 +287,7 @@ class BookOut(BaseModel):
     url: str | None
     status: Status | None
     rating: float | None
+    pages_read: int | None
     favorite: bool
     started_on: dt.date | None
     finished_on: dt.date | None
@@ -410,6 +437,19 @@ class YearCount(BaseModel):
     count: int
 
 
+class MonthCount(BaseModel):
+    month: str = Field(description="YYYY-MM")
+    pages: int
+
+
+class ReadingProgress(BaseModel):
+    id: int
+    title: str
+    authors: list[str]
+    pages: int | None
+    pages_read: int | None
+
+
 class Stats(BaseModel):
     total_books: int
     owned_books: int
@@ -418,7 +458,11 @@ class Stats(BaseModel):
     wanted_books: int
     rated: int
     average_rating: float | None
-    pages_read: int
+    pages_read: int = Field(description="Pages of the books read, plus progress in the others")
+    pages_per_month: list[MonthCount] = Field(
+        description="Pages read in each of the last 12 months, from progress updates"
+    )
+    reading_now: list[ReadingProgress]
     by_status: dict[str, int]
     rating_distribution: dict[str, int]
     read_per_year: list[YearCount]

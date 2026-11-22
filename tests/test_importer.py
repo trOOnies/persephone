@@ -85,12 +85,14 @@ def test_date_parsing(value, expected):
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        ("Hardcover", "hardcover"),
-        ("Mass Market Paperback", "paperback"),
-        ("Kindle Edition", "ebook"),
-        ("Audible Audio", "audiobook"),
-        ("", "paperback"),
-        ("Leather Bound", "other"),
+        ("Hardcover", "physical"),
+        ("Mass Market Paperback", "physical"),
+        ("Kindle Edition", "epub"),
+        ("PDF", "pdf"),
+        ("Archive of Our Own (AO3)", "online"),
+        ("Audible Audio", "online"),
+        ("", "physical"),
+        ("Leather Bound", "physical"),
     ],
 )
 def test_format_parsing(value, expected):
@@ -171,7 +173,7 @@ def test_goodreads_import(session, info):
     assert dune.published_year == 1990
     assert dune.pages == 535
     assert dune.review == "Fear is the mind-killer.\n\nSpice!"
-    assert [(c.owner, c.format) for c in dune.copies] == [("Kore", "paperback")] * 2
+    assert [(c.owner, c.format) for c in dune.copies] == [("Kore", "physical")] * 2
 
     omens = books["Good Omens"]
     assert omens.authors == ["Terry Pratchett", "Neil Gaiman"]
@@ -250,7 +252,7 @@ def test_generic_csv_import(session, info):
     assert rayuela.status == "read"
     assert rayuela.favorite is True
     assert [(c.owner, c.format, c.location) for c in rayuela.copies] == [
-        ("Demeter", "hardcover", "Biblioteca")
+        ("Demeter", "physical", "Biblioteca")
     ]
     # A finished date without a status means the book was read, but only owned
     # books have a reading status.
@@ -398,8 +400,8 @@ def test_yaml_import(session, info):
     assert omens.finished_on == dt.date(2020, 12, 30)
     assert omens.tag_names == ["fantasy", "humor"]
     assert [(c.owner, c.format, c.lent_to) for c in omens.copies] == [
-        ("Demeter", "hardcover", "Hecate"),
-        ("Me", "ebook", None),
+        ("Demeter", "physical", "Hecate"),
+        ("Me", "epub", None),
     ]
     assert books["Ficciones"].authors == ["Jorge Luis Borges"]
     assert books["Ficciones"].status is None  # not owned

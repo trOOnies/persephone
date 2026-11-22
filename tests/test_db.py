@@ -49,6 +49,7 @@ def test_old_databases_are_upgraded_keeping_their_rows(tmp_path):
     with session_scope(sessions) as session:
         dune = session.get(Book, 1)
         assert (dune.title, dune.status, len(dune.copies)) == ("Dune", "read", 1)
+        assert dune.copies[0].format == "physical"  # was "paperback"
         session.add(Book(title="Unread"))
     with session_scope(sessions) as session:
         assert session.get(Book, 2).status is None
