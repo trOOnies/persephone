@@ -2360,7 +2360,7 @@ function renderHelp() {
           <li>⌨️ Press <kbd>/</kbd> to jump straight to the search box.</li>
           <li>⌨️ Press <kbd>N</kbd> to add a new book.</li>
           <li>🌙 Prefer dark screens? The <strong>moon button</strong> at the top switches between light and dark.</li>
-          <li>🚪 Done for the day? The <strong>door button</strong> next to it is <em>Save and Exit</em>: it stops Persephone and closes the tab.</li>
+          <li>🚪 Done for the day? The <strong>door button</strong> next to it is <em>Save and Exit</em>: it stops Persephone and says goodbye. You can then close the tab.</li>
           <li>🏠 Click the <strong>Persephone</strong> logo at any time to go back to your library. That's where the library lives now: there is no separate Library tab.</li>
         </ul>
       </section>
@@ -2536,7 +2536,7 @@ function syncThemeButton() {
 
 async function saveAndExit() {
   const ok = await confirmDialog(
-    "Save and exit Persephone? Everything you changed is already saved. This stops the app and closes this tab.",
+    "Save and exit Persephone? Everything you changed is already saved. This stops the app.",
     "Save and Exit",
   );
   if (!ok) return;
@@ -2561,7 +2561,7 @@ async function saveAndExit() {
     <div class="closed">
       ${logo ? `<img class="closed-logo" src="${logo}" alt="Persephone" width="132" height="132">` : ""}
       <h1>See you soon</h1>
-      <p>Persephone has stopped and your library is saved. If this tab stays open, you can close it.</p>
+      <p>Persephone has stopped and your library is saved. You can close this tab now.</p>
     </div>`;
   if (!logo) {
     const mark = $(".brand-mark").cloneNode(true);
@@ -2571,8 +2571,6 @@ async function saveAndExit() {
     mark.setAttribute("aria-label", "Persephone");
     $(".closed", view).prepend(mark);
   }
-  // Browsers only let a page close tabs that a script opened; otherwise this does nothing.
-  window.close();
 }
 
 // ------------------------------------------------------------------ events --
