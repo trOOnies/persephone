@@ -526,6 +526,7 @@ function libraryShell() {
         <p class="lede">Every book you own, read, or dream of reading.</p>
         <span class="ornament" aria-hidden="true"></span>
       </div>
+      <button type="button" class="btn btn-accent" data-action="add-book" title="Add book (n)">${icon("plus")} Add book</button>
     </div>
     <section class="toolbar" aria-label="Filters">
       <div class="toolbar-row">
@@ -2236,7 +2237,7 @@ function renderHelp() {
       <section class="help-section panel" id="help-start">
         <h2>🚀 Getting started: add your first book</h2>
         <ol class="help-steps">
-          <li>Click the <span class="help-btn">＋ Add book</span> button at the top right.</li>
+          <li>In the library, click the <span class="help-btn">＋ Add book</span> button at the top right of the page.</li>
           <li>Got the book nearby? Type the <strong>ISBN</strong> (the number above the barcode) and press
             <span class="help-btn">Look up</span>. ✨ The title, author, cover and more <mark>fill themselves in</mark>.</li>
           <li>No ISBN? No problem. Just type the <strong>title</strong>. It's the only thing you <em>must</em> fill in.</li>
@@ -2704,7 +2705,6 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-$("#add-book").addEventListener("click", () => openBookDialog());
 $("#isbn-lookup").addEventListener("click", lookupIsbn);
 $("#f-isbn").addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
