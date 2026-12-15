@@ -37,6 +37,7 @@
       </a>
 
       <nav class="mainnav" aria-label="Sections">
+        <a href="#/shelves" data-nav="shelves">Shelves</a>
         <a href="#/budget" data-nav="budget">Budget</a>
         <a href="#/stats" data-nav="stats">Stats</a>
         <a href="#/data" data-nav="data">Backup</a>
@@ -229,6 +230,129 @@
       <footer class="dialog-foot">
         <button type="button" class="btn btn-ghost" data-close>Cancel</button>
         <button type="submit" class="btn btn-primary">Save copy</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Add / edit a quote -->
+  <dialog id="quote-dialog" class="dialog dialog-sm" aria-labelledby="quote-dialog-title">
+    <form id="quote-form" method="dialog" novalidate>
+      <header class="dialog-head">
+        <h2 id="quote-dialog-title">Add a quote</h2>
+        <button type="button" class="btn btn-icon btn-ghost" data-close aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body form-grid">
+        <div class="field span-2">
+          <label for="q-text">Quote <span class="req" aria-hidden="true">*</span></label>
+          <textarea id="q-text" name="text" rows="5" maxlength="10000" required></textarea>
+        </div>
+        <div class="field">
+          <label for="q-page">Page <span class="req" aria-hidden="true">*</span></label>
+          <input id="q-page" name="page" type="number" min="1" max="100000" inputmode="numeric" required>
+        </div>
+        <div class="field">
+          <label for="q-speaker">Said by <span class="optional">(optional)</span></label>
+          <input id="q-speaker" name="speaker" maxlength="255" placeholder="A character, the narrator…">
+        </div>
+        <p class="form-error span-2" role="alert" hidden></p>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save quote</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Add / edit a physical library -->
+  <dialog id="bookcase-dialog" class="dialog dialog-sm" aria-labelledby="bookcase-dialog-title">
+    <form id="bookcase-form" method="dialog" novalidate>
+      <header class="dialog-head">
+        <h2 id="bookcase-dialog-title">New library</h2>
+        <button type="button" class="btn btn-icon btn-ghost" data-close aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body form-grid">
+        <div class="field">
+          <label for="bc-name">Name</label>
+          <input id="bc-name" name="name" maxlength="100" placeholder="Living room, study…">
+        </div>
+        <div class="field">
+          <label for="bc-shelves">Shelves</label>
+          <select id="bc-shelves" name="shelves">
+            <option value="1">1 shelf</option>
+            <option value="2">2 shelves</option>
+            <option value="3">3 shelves</option>
+            <option value="4">4 shelves</option>
+            <option value="5">5 shelves</option>
+          </select>
+        </div>
+        <p class="hint span-2" id="bc-shelves-hint" role="status" hidden></p>
+        <p class="form-error span-2" role="alert" hidden></p>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save library</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Put books on a shelf -->
+  <dialog id="shelve-dialog" class="dialog dialog-sm" aria-labelledby="shelve-dialog-title">
+    <form id="shelve-form" method="dialog" novalidate>
+      <header class="dialog-head">
+        <h2 id="shelve-dialog-title">Put books on the shelf</h2>
+        <button type="button" class="btn btn-icon btn-ghost" data-close aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body shelve-body">
+        <label class="search">
+          <span class="visually-hidden">Filter books</span>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+          <input type="search" id="shelve-filter" placeholder="Filter by title or author…" autocomplete="off">
+        </label>
+        <fieldset class="shelve-list" id="shelve-list">
+          <legend class="visually-hidden">Physical copies not on a shelf</legend>
+        </fieldset>
+        <p class="form-error" role="alert" hidden></p>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="shelve-submit">Put on the shelf</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- A book on a shelf -->
+  <dialog id="spine-dialog" class="dialog dialog-sm" aria-labelledby="spine-dialog-title">
+    <form id="spine-form" method="dialog" novalidate>
+      <header class="dialog-head">
+        <h2 id="spine-dialog-title">Book</h2>
+        <button type="button" class="btn btn-icon btn-ghost" data-close aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body spine-body">
+        <p class="spine-where" id="spine-where"></p>
+        <div class="actions">
+          <a class="btn" id="spine-open" href="#/">Open book page</a>
+          <button type="button" class="btn" data-spine-action="left">Move left</button>
+          <button type="button" class="btn" data-spine-action="right">Move right</button>
+        </div>
+        <div class="field">
+          <label for="spine-shelf">Move to another shelf</label>
+          <div class="input-row">
+            <select id="spine-shelf"></select>
+            <button type="button" class="btn btn-secondary" data-spine-action="move">Move</button>
+          </div>
+        </div>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-danger" data-spine-action="remove">Take off the shelf</button>
+        <button type="button" class="btn btn-ghost" data-close>Close</button>
       </footer>
     </form>
   </dialog>

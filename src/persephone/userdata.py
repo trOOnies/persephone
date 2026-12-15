@@ -1,7 +1,7 @@
 """Back up and restore your library as a JSON file.
 
 The export holds everything Persephone knows about each book (catalog details,
-status, rating, favorite, review, tags and copies), so it can rebuild a library
+status, rating, favorite, review, tags, copies and quotes), so it can rebuild a library
 from scratch or be merged into an existing one.
 
     python -m persephone.userdata export [--owner NAME] [--output FILE]
@@ -24,7 +24,7 @@ from typing import Any
 
 from pydantic import ValidationError
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from persephone import __version__, services
 from persephone.cli import add_common_arguments, open_from_args
@@ -69,6 +69,7 @@ _BOOK_KEYS = (
     "review",
 )
 _COPY_KEYS = ("owner", "format", "location", "acquired_on", "lent_to", "notes")
+_QUOTE_KEYS = ("text", "page", "speaker")
 
 
 class FormatError(ValueError):
@@ -84,13 +85,16 @@ def book_record(book: Book, owner: str | None = None) -> dict[str, Any]:
         for copy in data["copies"]
         if owner is None or copy["owner"].casefold() == owner.casefold()
     ]
+    record["quotes"] = [{key: getattr(quote, key) for key in _QUOTE_KEYS} for quote in book.quotes]
     return record
 
 
 def export_data(session: Session, owner: str | None = None) -> dict[str, Any]:
     owner = owner.strip() if owner and owner.strip() else None
     books = session.scalars(
-        select(Book).options(*services.book_load_options()).order_by(Book.id)
+        select(Book)
+        .options(*services.book_load_options(), selectinload(Book.quotes))
+        .order_by(Book.id)
     ).unique()
     return {
         "format": FORMAT_NAME,

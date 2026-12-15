@@ -2,7 +2,9 @@
 
 A :class:`Book` holds both the catalog information (title, authors, ISBN...)
 and the reader's personal data (status, rating, favorite, review). Physical or
-digital copies, each with an owner, live in :class:`Copy`.
+digital copies, each with an owner, live in :class:`Copy`. Quotes from a book
+are :class:`Quote` rows, and physical copies can stand on a :class:`Shelf` of a
+:class:`Bookcase` (a "physical library" in the app).
 """
 
 from __future__ import annotations
@@ -140,6 +142,11 @@ class Book(Base):
     copies: Mapped[list[Copy]] = relationship(
         back_populates="book", cascade="all, delete-orphan", order_by="Copy.id"
     )
+    quotes: Mapped[list[Quote]] = relationship(
+        back_populates="book",
+        cascade="all, delete-orphan",
+        order_by="(Quote.page, Quote.id)",
+    )
 
     @property
     def local_cover(self) -> str | None:
@@ -179,8 +186,68 @@ class Copy(Base):
     acquired_on: Mapped[dt.date | None] = mapped_column(Date)
     lent_to: Mapped[str | None] = mapped_column(String(100))
     notes: Mapped[str | None] = mapped_column(Text)
+    # Where a physical copy stands: a shelf, and its place on it (left to right).
+    shelf_id: Mapped[int | None] = mapped_column(
+        ForeignKey("shelves.id", ondelete="SET NULL"), index=True
+    )
+    shelf_position: Mapped[int | None] = mapped_column(Integer)
 
     book: Mapped[Book] = relationship(back_populates="copies")
+    shelf: Mapped[Shelf | None] = relationship(back_populates="copies")
+
+    @property
+    def shelf_label(self) -> str | None:
+        """Where it stands, e.g. "Living room, shelf 2"."""
+        if self.shelf is None:
+            return None
+        return f"{self.shelf.bookcase.name}, shelf {self.shelf.position + 1}"
+
+
+class Quote(Base):
+    """A passage from a book: its text, the page and, optionally, who said it."""
+
+    __tablename__ = "quotes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    book_id: Mapped[int] = mapped_column(ForeignKey("books.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    page: Mapped[int | None] = mapped_column(Integer)
+    speaker: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+    book: Mapped[Book] = relationship(back_populates="quotes")
+
+
+class Bookcase(Base):
+    """A physical library: a piece of furniture with 1 to 5 shelves."""
+
+    __tablename__ = "bookcases"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+
+    shelves: Mapped[list[Shelf]] = relationship(
+        back_populates="bookcase", cascade="all, delete-orphan", order_by="Shelf.position"
+    )
+
+
+class Shelf(Base):
+    """One shelf of a bookcase; ``position`` 0 is the top one."""
+
+    __tablename__ = "shelves"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    bookcase_id: Mapped[int] = mapped_column(
+        ForeignKey("bookcases.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+    bookcase: Mapped[Bookcase] = relationship(back_populates="shelves")
+    # Deleting a shelf takes its copies off it (the ORM sets their shelf_id to NULL).
+    copies: Mapped[list[Copy]] = relationship(
+        back_populates="shelf", order_by="(Copy.shelf_position, Copy.id)"
+    )
 
 
 class Cart(Base):

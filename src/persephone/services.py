@@ -10,7 +10,18 @@ from typing import Literal
 from sqlalchemy import Select, case, delete, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from persephone.models import Author, Book, BookAuthor, Copy, Publisher, Tag, book_tags, utcnow
+from persephone.models import (
+    Author,
+    Book,
+    BookAuthor,
+    Copy,
+    Publisher,
+    Quote,
+    Shelf,
+    Tag,
+    book_tags,
+    utcnow,
+)
 from persephone.schemas import (
     AuthorDetails,
     AuthorOut,
@@ -22,6 +33,8 @@ from persephone.schemas import (
     NameCount,
     PublisherDetails,
     PublisherOut,
+    QuoteCreate,
+    QuoteUpdate,
     Stats,
     Status,
     YearCount,
@@ -56,6 +69,8 @@ AUTHOR_FIELDS = ("gender", "origin", "year_born", "year_deceased")
 PUBLISHER_FIELDS = ("origin", "year_created", "year_closed")
 PERSONAL_FIELDS = ("status", "rating", "favorite", "wanted", "started_on", "finished_on", "review")
 COPY_FIELDS = ("owner", "format", "location", "acquired_on", "lent_to", "notes")
+#: Formats that can stand on a shelf.
+PHYSICAL_FORMATS = frozenset({Format.HARDCOVER.value, Format.PAPERBACK.value, Format.OTHER.value})
 
 SortKey = Literal["shelf", "title", "author", "added", "updated", "rating", "year", "finished"]
 SORT_KEYS: tuple[str, ...] = SortKey.__args__  # type: ignore[attr-defined]
@@ -65,7 +80,7 @@ def book_load_options():
     return (
         selectinload(Book.author_links).joinedload(BookAuthor.author),
         selectinload(Book.tags),
-        selectinload(Book.copies),
+        selectinload(Book.copies).selectinload(Copy.shelf).joinedload(Shelf.bookcase),
     )
 
 
@@ -173,6 +188,7 @@ def create_book(
     set_authors(session, book, data.authors)
     set_tags(session, book, data.tags)
     book.copies = [_new_copy(copy, default_owner) for copy in data.copies]
+    book.quotes = [Quote(**quote.model_dump()) for quote in data.quotes]
     sync_ownership(book)
     session.flush()
     return book
@@ -356,6 +372,10 @@ def add_copy(session: Session, book: Book, data: CopyCreate, default_owner: str)
 def update_copy(session: Session, copy: Copy, data: CopyUpdate) -> Copy:
     for name, value in data.model_dump(exclude_unset=True).items():
         setattr(copy, name, _value(value))
+    if copy.format not in PHYSICAL_FORMATS:
+        # E-books and audiobooks have no spine to put on a shelf.
+        copy.shelf = None
+        copy.shelf_position = None
     copy.book.updated_at = utcnow()
     session.flush()
     return copy
@@ -368,6 +388,39 @@ def delete_copy(session: Session, copy: Copy) -> None:
     book.copies.remove(copy)  # delete-orphan removes it
     sync_ownership(book)
     session.flush()
+
+
+# ----------------------------------------------------------------- quotes ---
+
+
+def get_quote(session: Session, quote_id: int) -> Quote:
+    quote = session.get(Quote, quote_id)
+    if quote is None:
+        raise NotFoundError(f"quote {quote_id} not found")
+    return quote
+
+
+def add_quote(session: Session, book: Book, data: QuoteCreate) -> Quote:
+    quote = Quote(**data.model_dump())
+    book.quotes.append(quote)
+    session.flush()
+    return quote
+
+
+def update_quote(session: Session, quote: Quote, data: QuoteUpdate) -> Quote:
+    for name, value in data.model_dump(exclude_unset=True).items():
+        setattr(quote, name, value)
+    session.flush()
+    return quote
+
+
+def delete_quote(session: Session, quote: Quote) -> None:
+    session.delete(quote)
+    session.flush()
+
+
+def _quote_key(text: str, page: int | None) -> tuple[str, int | None]:
+    return " ".join(text.split()).casefold(), page
 
 
 # ----------------------------------------------------------------- lookup ---
@@ -582,6 +635,14 @@ def merge_book(
 
     def copy_key(owner: str, fmt: str, location: str | None) -> tuple[str, str, str]:
         return owner.casefold(), fmt, (location or "").casefold()
+
+    known_quotes = {_quote_key(q.text, q.page) for q in book.quotes}
+    for quote in data.quotes:
+        key = _quote_key(quote.text, quote.page)
+        if key not in known_quotes:
+            known_quotes.add(key)
+            book.quotes.append(Quote(**quote.model_dump()))
+            changed = True
 
     have = Counter(copy_key(c.owner, c.format, c.location) for c in book.copies)
     for copy in data.copies:

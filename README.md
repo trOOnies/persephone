@@ -35,10 +35,18 @@ are at <http://127.0.0.1:8000/docs>.
   width), with the same pager above and below the books.
 - **Book page:** reading status (dates are filled in when you start or finish a
   book), half-star rating (mouse or arrow keys), favorite, start/finish dates,
-  review and notes, tags, and full details.
+  review and notes, **quotes** (text, page and, optionally, who said it; listed
+  by page and kept in backups), tags, and full details.
 - **Ownership:** any number of copies per book, each with an owner, format
   (hardcover, paperback, e-book, audiobook, other), location, acquisition date,
   notes and who it is *lent to*. A book without copies is on the wishlist.
+- **Shelves** tab: up to 10 *physical libraries*, each with 1 to 5 shelves, for
+  your owned hardcovers and paperbacks (one shelf per copy). A shelved book
+  turns and slides in to show its spine: a centered sliver of its cover, or its
+  generated colors without one, wider for longer books. Drag spines to reorder
+  or move them, or click one to move it, open the book or take it off. Fewer
+  shelves move the books on the removed ones onto the new bottom shelf. The
+  arrangement is not part of the JSON backup (yet).
 - **Budget** tab: an active cart of books with a price, an optional discount
   per book and optional shipping per cart, plus a cart history. Carts can be
   saved (their books go to the wishlist), reopened for editing, bought (their
