@@ -138,6 +138,52 @@ class CopyOut(CopyBase):
     id: int
     book_id: int
     owner: str
+    shelf_id: int | None = None
+    shelf_label: str | None = Field(
+        default=None, description='Where it stands, e.g. "Living room, shelf 2"'
+    )
+
+
+# ------------------------------------------------------------------ quotes ---
+
+
+class QuoteCreate(BaseModel):
+    text: str = Field(min_length=1, max_length=10_000)
+    page: int = Field(ge=1, le=100_000)
+    speaker: OptStr = Field(
+        default=None, max_length=255, description="Who said it (a character, the narrator...)"
+    )
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _strip_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+class QuoteUpdate(BaseModel):
+    text: str | None = Field(default=None, min_length=1, max_length=10_000)
+    page: int | None = Field(default=None, ge=1, le=100_000)
+    speaker: OptStr = Field(default=None, max_length=255)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _strip_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("text", "page")
+    @classmethod
+    def _not_null(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("cannot be null")
+        return value
+
+
+class QuoteOut(QuoteCreate):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    book_id: int
+    created_at: dt.datetime
 
 
 # ------------------------------------------------------------------- books ---
@@ -213,6 +259,7 @@ class BookCreate(_BookFields):
     favorite: bool = False
     wanted: bool = Field(default=False, description="Ignored when the book has copies")
     copies: list[CopyCreate] = Field(default_factory=list)
+    quotes: list[QuoteCreate] = Field(default_factory=list)
 
     @field_validator("title", mode="before")
     @classmethod
@@ -542,6 +589,62 @@ class CartOut(BaseModel):
     updated_at: dt.datetime
     saved_at: dt.datetime | None
     bought_on: dt.date | None
+
+
+# ----------------------------------------------------------------- shelves ---
+
+MAX_BOOKCASES = 10
+MAX_SHELVES = 5
+
+
+class BookcaseCreate(BaseModel):
+    name: OptStr = Field(default=None, max_length=100, description='Defaults to "Library N"')
+    shelves: int = Field(default=3, ge=1, le=MAX_SHELVES)
+
+
+class BookcaseUpdate(BaseModel):
+    name: OptStr = Field(default=None, max_length=100)
+    shelves: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_SHELVES,
+        description="Removing shelves moves their books onto the new bottom shelf",
+    )
+
+
+class ShelfPlacement(BaseModel):
+    copy_ids: list[int] = Field(min_length=1, max_length=1000)
+    position: int | None = Field(
+        default=None, ge=0, description="Where the first one goes; the end of the shelf if empty"
+    )
+
+
+class ShelvedCopy(BaseModel):
+    """A physical copy as the Shelves tab draws it: a spine."""
+
+    copy_id: int
+    book_id: int
+    title: str
+    authors: list[str]
+    isbn: str | None
+    pages: int | None
+    cover_url: str | None
+    local_cover: str | None
+    format: Format
+    owner: str
+    lent_to: str | None
+
+
+class ShelfOut(BaseModel):
+    id: int
+    position: int
+    books: list[ShelvedCopy]
+
+
+class BookcaseOut(BaseModel):
+    id: int
+    name: str
+    shelves: list[ShelfOut]
 
 
 class ImportSummary(BaseModel):

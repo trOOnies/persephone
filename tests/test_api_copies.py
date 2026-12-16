@@ -17,6 +17,8 @@ def test_add_update_delete_copy(client, add_book):
         "acquired_on": "2025-01-05",
         "lent_to": None,
         "notes": "Kindle",
+        "shelf_id": None,
+        "shelf_label": None,
     }
     assert client.get(f"/api/books/{book['id']}").json()["owned"] is True
 

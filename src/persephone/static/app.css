@@ -55,6 +55,12 @@
   --bar: var(--green-600);
   --bar-hover: var(--red-600);
 
+  /* Shelves tab: the bookcases' wood */
+  --wood: #9a6a41;
+  --wood-light: #b5835a;
+  --wood-dark: #6b4426;
+  --wood-back: #3a2618;
+
   --shadow-sm: 0 1px 2px rgba(18, 41, 29, 0.08), 0 1px 1px rgba(18, 41, 29, 0.05);
   --shadow-md: 0 8px 24px -10px rgba(18, 41, 29, 0.35), 0 2px 6px rgba(18, 41, 29, 0.08);
   --shadow-lg: 0 24px 60px -20px rgba(12, 31, 21, 0.55);
@@ -106,6 +112,11 @@
     --bar: #6fae86;
     --bar-hover: #e0627a;
 
+    --wood: #6e4a2e;
+    --wood-light: #87603f;
+    --wood-dark: #4a301c;
+    --wood-back: #1a110b;
+
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
     --shadow-md: 0 10px 28px -12px rgba(0, 0, 0, 0.7);
     --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, 0.85);
@@ -145,6 +156,11 @@
 
   --bar: #6fae86;
   --bar-hover: #e0627a;
+
+  --wood: #6e4a2e;
+  --wood-light: #87603f;
+  --wood-dark: #4a301c;
+  --wood-back: #1a110b;
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 10px 28px -12px rgba(0, 0, 0, 0.7);
@@ -347,12 +363,6 @@ main:focus { outline: none; }
 }
 .empty h2 { color: var(--ink-soft); }
 
-/* After Save and Exit: only the logo and the farewell. */
-.is-closed .topbar, .is-closed .site-footer, .is-closed .skip-link { display: none; }
-.is-closed main { display: grid; place-items: center; min-height: 100dvh; padding-block: 0; }
-.farewell { text-align: center; color: var(--ink-muted); padding: 16px; }
-.farewell .brand-mark { width: 96px; height: 96px; margin-bottom: 8px; }
-.farewell h2 { color: var(--ink-soft); }
 .empty .btn { margin: 4px; }
 
 .page-head {
@@ -365,6 +375,8 @@ main:focus { outline: none; }
 }
 .page-head h1 { margin: 0; }
 .page-head .lede { color: var(--ink-soft); margin: 4px 0 0; }
+.page-head-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.muted-text { color: var(--ink-muted); margin: 0; }
 
 .ornament {
   display: block;
@@ -645,12 +657,12 @@ fieldset {
   background: var(--cover-dot, #c39a3a);
   box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.12);
 }
-.cover-art.v0, .avatar.v0 { --cover-a: #1f4a33; --cover-b: #12291d; --cover-dot: #b8293f; }
-.cover-art.v1, .avatar.v1 { --cover-a: #9b1c31; --cover-b: #5e0d1b; --cover-dot: #8fbf9d; }
-.cover-art.v2, .avatar.v2 { --cover-a: #2b5f42; --cover-b: #183a28; --cover-dot: #c39a3a; }
-.cover-art.v3, .avatar.v3 { --cover-a: #7d1426; --cover-b: #3f0a14; --cover-dot: #c39a3a; }
-.cover-art.v4, .avatar.v4 { --cover-a: #3d5a3a; --cover-b: #1e2f1d; --cover-dot: #e08a97; }
-.cover-art.v5, .avatar.v5 { --cover-a: #c39a3a; --cover-b: #8c6a1d; --cover-ink: #2a1a05; --cover-line: rgba(42, 26, 5, 0.35); --cover-dot: #7d1426; }
+.cover-art.v0, .avatar.v0, .spine.v0 { --cover-a: #1f4a33; --cover-b: #12291d; --cover-dot: #b8293f; }
+.cover-art.v1, .avatar.v1, .spine.v1 { --cover-a: #9b1c31; --cover-b: #5e0d1b; --cover-dot: #8fbf9d; }
+.cover-art.v2, .avatar.v2, .spine.v2 { --cover-a: #2b5f42; --cover-b: #183a28; --cover-dot: #c39a3a; }
+.cover-art.v3, .avatar.v3, .spine.v3 { --cover-a: #7d1426; --cover-b: #3f0a14; --cover-dot: #c39a3a; }
+.cover-art.v4, .avatar.v4, .spine.v4 { --cover-a: #3d5a3a; --cover-b: #1e2f1d; --cover-dot: #e08a97; }
+.cover-art.v5, .avatar.v5, .spine.v5 { --cover-a: #c39a3a; --cover-b: #8c6a1d; --cover-ink: #2a1a05; --cover-line: rgba(42, 26, 5, 0.35); --cover-dot: #7d1426; }
 
 /* ----------------------------------------------------------------- badges -- */
 
@@ -828,6 +840,16 @@ fieldset {
   margin-bottom: 10px;
 }
 .section-title h2 { margin: 0; font-size: 1.15rem; }
+.section-title h2 .count {
+  font-family: var(--font-sans);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  background: var(--surface-2);
+  border-radius: 999px;
+  padding: 1px 8px;
+  vertical-align: 0.15em;
+}
 
 .status-picker { display: flex; flex-wrap: wrap; gap: 6px; }
 .status-row { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; }
@@ -923,6 +945,29 @@ fieldset {
 .copy-actions { display: flex; gap: 2px; }
 
 .danger-zone { display: flex; justify-content: flex-end; }
+
+.quotes { display: grid; gap: 12px; }
+.quote {
+  position: relative;
+  margin: 0;
+  padding: 12px 88px 12px 18px;
+  border-left: 3px solid var(--gold);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--surface-2);
+}
+.quote blockquote {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 1.08rem;
+  line-height: 1.55;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.quote blockquote::before { content: "“"; }
+.quote blockquote::after { content: "”"; }
+.quote figcaption { margin-top: 6px; color: var(--ink-muted); font-size: 0.88rem; }
+.quote cite { font-style: normal; font-weight: 600; color: var(--ink-soft); }
+.quote-actions { position: absolute; top: 6px; right: 6px; display: flex; gap: 2px; }
 
 /* ------------------------------------------------------------------ stats -- */
 
@@ -1103,6 +1148,206 @@ fieldset {
   .help-hero { flex-direction: column; text-align: center; }
   .help-hero .ornament { margin-inline: auto; }
   .help-logo { width: 56px; height: 56px; }
+}
+
+/* --------------------------------------------------------------- shelves -- */
+
+.bookcases { display: grid; gap: 28px; }
+.bookcase-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.bookcase-head h2 { margin: 0; }
+.bookcase-frame {
+  /* The wooden case: sides and top are its padding, each shelf ends in a board. */
+  padding: 14px 14px 0;
+  border-radius: 6px 6px 3px 3px;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 46px, rgba(0, 0, 0, 0.05) 46px 48px),
+    linear-gradient(180deg, var(--wood-light), var(--wood) 20%, var(--wood-dark));
+  box-shadow: var(--shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+.shelf {
+  --shelf-h: 190px;
+  position: relative;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--wood-back) 80%, #000), var(--wood-back) 30%);
+  box-shadow: inset 0 14px 18px -8px rgba(0, 0, 0, 0.6), inset 8px 0 12px -8px rgba(0, 0, 0, 0.5), inset -8px 0 12px -8px rgba(0, 0, 0, 0.5);
+  border-bottom: 14px solid var(--wood);
+  border-image: linear-gradient(180deg, var(--wood-light), var(--wood) 40%, var(--wood-dark)) 1;
+}
+.shelf-books {
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  /* Headroom above the tallest books, for lifting and turning them. */
+  height: calc(var(--shelf-h) + 22px);
+  margin: 0;
+  padding: 0 10px;
+  list-style: none;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.shelf-books.is-drop-target { box-shadow: inset 0 0 0 2px var(--gold); }
+.spine-slot, .shelf-add-slot { flex: none; position: relative; perspective: 700px; }
+.drop-before::before {
+  /* Where a dragged book will go. */
+  content: "";
+  position: absolute;
+  left: -3px;
+  bottom: 0;
+  width: 4px;
+  height: calc(var(--shelf-h) * 0.9);
+  border-radius: 2px;
+  background: var(--gold);
+  box-shadow: 0 0 8px var(--gold);
+}
+.spine-slot.is-dragging { opacity: 0.35; }
+
+.spine {
+  --book-h: calc(var(--shelf-h) * var(--h, 0.9));
+  --depth: calc(var(--book-h) * 2 / 3);
+  position: relative;
+  display: block;
+  width: var(--w, 26px);
+  height: var(--book-h);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cover-ink, #f7efdc);
+  font: inherit;
+  cursor: grab;
+  transform-style: preserve-3d;
+  /* Turn around the middle of the book, not its spine. */
+  transform-origin: 50% 50% calc(var(--depth) / -2);
+  transition: transform 0.15s ease-out;
+}
+.spine:hover { transform: translateY(-6px); }
+.spine:active { cursor: grabbing; }
+.spine:focus-visible { outline-offset: 1px; transform: translateY(-6px); }
+.spine-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  border-radius: 2px 2px 1px 1px;
+  backface-visibility: hidden;
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.35), rgba(255, 255, 255, 0.12) 18%, transparent 40%, transparent 70%, rgba(0, 0, 0, 0.3)),
+    linear-gradient(180deg, var(--cover-a), var(--cover-b));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+.spine-face::after {
+  /* Roundness of the spine over the cover slice. */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.35), rgba(255, 255, 255, 0.14) 22%, transparent 45%, rgba(0, 0, 0, 0.32));
+  pointer-events: none;
+}
+/* A centered sliver of the cover: scaled to the book's height, cropped to the middle. */
+.spine-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.spine-title {
+  position: relative;
+  z-index: 1;
+  max-height: 86%;
+  overflow: hidden;
+  writing-mode: vertical-rl;
+  font-family: var(--font-serif);
+  font-size: clamp(0.62rem, calc(var(--w) * 0.42), 0.86rem);
+  font-weight: 600;
+  line-height: 1.1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+}
+.spine-face img + .spine-title {
+  color: #fbf3e2;
+  padding: 4px 1px;
+  border-radius: 2px;
+  background: rgba(10, 8, 5, 0.5);
+}
+.spine.is-lent .spine-face { opacity: 0.45; filter: grayscale(0.6); }
+
+/* The front cover, on the book's left side: only drawn while the book turns in. */
+.spine-cover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--depth);
+  height: 100%;
+  padding: 12% 10%;
+  overflow: hidden;
+  border-radius: 3px 6px 6px 3px;
+  backface-visibility: hidden;
+  transform-origin: left center;
+  transform: rotateY(-90deg) translateX(-100%);
+}
+.spine-cover .cover-title { font-size: 0.85rem; }
+.spine-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+/* Placed on a shelf: the book shows its cover, turns to its spine and slides in. */
+.spine.is-inserting { animation: spine-insert 0.9s cubic-bezier(0.3, 0.7, 0.3, 1) var(--delay, 0ms) backwards; }
+@keyframes spine-insert {
+  0% { transform: translate3d(0, -14px, 90px) rotateY(90deg); opacity: 0; }
+  15% { opacity: 1; }
+  55% { transform: translate3d(0, -14px, 90px) rotateY(0deg); }
+  100% { transform: none; }
+}
+
+.shelf-add {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: calc(var(--shelf-h) * 0.6);
+  margin-left: 6px;
+  border: 2px dashed rgba(241, 226, 184, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(241, 226, 184, 0.7);
+  cursor: pointer;
+}
+.shelf-add:hover, .shelf-add:focus-visible { border-color: var(--gold); color: var(--gold); background: rgba(241, 226, 184, 0.06); }
+.shelves-hint { margin-top: 18px; text-align: center; }
+
+.shelve-body { display: grid; gap: 12px; }
+.shelve-body .search[hidden] { display: none; }
+.shelve-list {
+  display: grid;
+  gap: 2px;
+  max-height: min(50vh, 420px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.shelve-list .muted-text { padding: 8px; }
+.shelve-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.shelve-option[hidden] { display: none; }
+.shelve-option:hover { background: var(--surface-2); }
+.shelve-option input { margin-top: 3px; flex: none; }
+.shelve-option span { display: grid; min-width: 0; }
+.shelve-option small { color: var(--ink-muted); }
+.spine-body { display: grid; gap: 14px; }
+.spine-where { margin: 0; color: var(--ink-soft); }
+#spine-dialog .dialog-foot .btn-danger { margin-right: auto; }
+
+@media (max-width: 560px) {
+  .shelf { --shelf-h: 150px; }
+  .bookcase-frame { padding: 10px 10px 0; }
 }
 
 /* ---------------------------------------------------------------- budget -- */
@@ -1430,6 +1675,15 @@ td.money { padding-top: 15px; text-align: right; }
 .photo-controls { display: grid; gap: 4px; min-width: 0; flex: 1; }
 .photo-controls [hidden] { display: none; }
 
+/* ------------------------------------------------------------ exit page -- */
+
+/* After Save and Exit: only the logo and the goodbye. */
+body.is-closed .topbar, body.is-closed .site-footer, body.is-closed .skip-link { display: none; }
+body.is-closed main { display: grid; place-items: center; }
+.closed { display: grid; justify-items: center; gap: 6px; text-align: center; max-width: 34em; color: var(--ink-soft); }
+.closed-logo { width: 132px; height: 132px; margin-bottom: 12px; filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.25)); }
+.closed h1 { margin: 0; color: var(--ink); }
+
 /* ------------------------------------------------------- page transitions -- */
 
 /* swapView() names the cover it morphs between a card and the book page. */
@@ -1437,10 +1691,26 @@ td.money { padding-top: 15px; text-align: right; }
 
 /* ------------------------------------------------------------- responsive -- */
 
-@media (max-width: 860px) {
+/* The top bar stays on one line as long as it can: first it tightens, then it
+   drops the name next to the logo, and only on phone widths do the tabs get a
+   row of their own. */
+@media (max-width: 900px) {
+  .topbar-inner { gap: 10px; }
+  .brand-name { font-size: 1.25rem; }
+  .mainnav { gap: 2px; }
+  .mainnav a { padding: 6px 9px; }
+}
+@media (max-width: 720px) {
+  .brand-name { display: none; }
+}
+@media (max-width: 600px) {
   .topbar-inner { flex-wrap: wrap; gap: 8px 12px; }
+  .brand-name { display: inline; }
   .mainnav { order: 3; flex-basis: 100%; overflow-x: auto; margin: 0 -6px; }
   .topbar-actions { margin-left: auto; }
+}
+
+@media (max-width: 860px) {
   .detail { grid-template-columns: 1fr; gap: 22px; }
   .detail-side { position: static; grid-template-columns: 140px minmax(0, 1fr); align-items: start; }
   .detail-side .cover-title { font-size: 1rem; }
@@ -1451,7 +1721,6 @@ td.money { padding-top: 15px; text-align: right; }
 @media (max-width: 560px) {
   main { padding-top: 16px; }
   .brand-name { font-size: 1.25rem; }
-  .btn-accent span { display: none; }
   .book-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 14px; }
   .form-grid, .dates { grid-template-columns: 1fr; }
   .span-2 { grid-column: auto; }

@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from persephone import __version__, budget, covers, openlibrary, photos, services, userdata
+from persephone import __version__, budget, covers, openlibrary, photos, services, shelves, userdata
 from persephone import isbn as isbn_utils
 from persephone.config import Settings
 from persephone.models import Book
@@ -30,6 +30,9 @@ from persephone.schemas import (
     AppConfig,
     AuthorOut,
     AuthorUpdate,
+    BookcaseCreate,
+    BookcaseOut,
+    BookcaseUpdate,
     BookCreate,
     BookOut,
     BookPage,
@@ -45,6 +48,11 @@ from persephone.schemas import (
     ImportSummary,
     NameCount,
     PublisherOut,
+    QuoteCreate,
+    QuoteOut,
+    QuoteUpdate,
+    ShelfPlacement,
+    ShelvedCopy,
     Stats,
     Status,
 )
@@ -268,6 +276,120 @@ def update_copy(copy_id: int, data: CopyUpdate, session: SessionDep) -> CopyOut:
 def delete_copy(copy_id: int, session: SessionDep) -> Response:
     services.delete_copy(session, _copy_or_404(session, copy_id))
     return Response(status_code=204)
+
+
+# ---------------------------------------------------------------- quotes ---
+
+
+def _quote_or_404(session: Session, quote_id: int):
+    try:
+        return services.get_quote(session, quote_id)
+    except services.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Quote not found") from exc
+
+
+@router.get("/books/{book_id}/quotes", response_model=list[QuoteOut], tags=["quotes"])
+def list_quotes(book_id: int, session: SessionDep) -> list[QuoteOut]:
+    """The book's quotes, by page."""
+    return [QuoteOut.model_validate(q) for q in _book_or_404(session, book_id).quotes]
+
+
+@router.post("/books/{book_id}/quotes", response_model=QuoteOut, status_code=201, tags=["quotes"])
+def add_quote(book_id: int, data: QuoteCreate, session: SessionDep) -> QuoteOut:
+    book = _book_or_404(session, book_id)
+    return QuoteOut.model_validate(services.add_quote(session, book, data))
+
+
+@router.patch("/quotes/{quote_id}", response_model=QuoteOut, tags=["quotes"])
+def update_quote(quote_id: int, data: QuoteUpdate, session: SessionDep) -> QuoteOut:
+    quote = _quote_or_404(session, quote_id)
+    return QuoteOut.model_validate(services.update_quote(session, quote, data))
+
+
+@router.delete("/quotes/{quote_id}", status_code=204, tags=["quotes"])
+def delete_quote(quote_id: int, session: SessionDep) -> Response:
+    services.delete_quote(session, _quote_or_404(session, quote_id))
+    return Response(status_code=204)
+
+
+# --------------------------------------------------------------- shelves ---
+
+
+def _bookcases(session: Session) -> list[BookcaseOut]:
+    session.flush()
+    session.expire_all()
+    return [shelves.bookcase_out(b) for b in shelves.list_bookcases(session)]
+
+
+def _shelf_change(session: Session, action, *args) -> list[BookcaseOut]:
+    """Run a shelves change and answer with every library, or a 404 / 409 / 422."""
+    try:
+        action(session, *args)
+    except services.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except services.ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _bookcases(session)
+
+
+@router.get("/bookcases", response_model=list[BookcaseOut], tags=["shelves"])
+def list_bookcases(session: SessionDep) -> list[BookcaseOut]:
+    """Every physical library with its shelves and the books on them, left to right."""
+    return _bookcases(session)
+
+
+@router.post("/bookcases", response_model=list[BookcaseOut], status_code=201, tags=["shelves"])
+def create_bookcase(data: BookcaseCreate, session: SessionDep) -> list[BookcaseOut]:
+    """Add a physical library (at most 10, with 1 to 5 shelves each)."""
+    return _shelf_change(session, shelves.create_bookcase, data)
+
+
+@router.patch("/bookcases/{bookcase_id}", response_model=list[BookcaseOut], tags=["shelves"])
+def update_bookcase(
+    bookcase_id: int, data: BookcaseUpdate, session: SessionDep
+) -> list[BookcaseOut]:
+    """Rename a library or change its number of shelves."""
+
+    def change(session: Session) -> None:
+        shelves.update_bookcase(session, shelves.get_bookcase(session, bookcase_id), data)
+
+    return _shelf_change(session, change)
+
+
+@router.delete("/bookcases/{bookcase_id}", response_model=list[BookcaseOut], tags=["shelves"])
+def delete_bookcase(bookcase_id: int, session: SessionDep) -> list[BookcaseOut]:
+    """Delete a library; its books stay in the collection, off the shelves."""
+
+    def change(session: Session) -> None:
+        shelves.delete_bookcase(session, shelves.get_bookcase(session, bookcase_id))
+
+    return _shelf_change(session, change)
+
+
+@router.get("/shelves/available", response_model=list[ShelvedCopy], tags=["shelves"])
+def available_copies(session: SessionDep) -> list[ShelvedCopy]:
+    """Physical copies that are on no shelf yet."""
+    return [shelves.shelved_copy(copy) for copy in shelves.available_copies(session)]
+
+
+@router.post("/shelves/{shelf_id}/copies", response_model=list[BookcaseOut], tags=["shelves"])
+def place_copies(shelf_id: int, data: ShelfPlacement, session: SessionDep) -> list[BookcaseOut]:
+    """Put copies on a shelf (moving them if they stand elsewhere), in the order given."""
+
+    def change(session: Session) -> None:
+        shelf = shelves.get_shelf(session, shelf_id)
+        shelves.place_copies(session, shelf, data.copy_ids, data.position)
+
+    return _shelf_change(session, change)
+
+
+@router.delete("/copies/{copy_id}/shelf", response_model=list[BookcaseOut], tags=["shelves"])
+def unshelve_copy(copy_id: int, session: SessionDep) -> list[BookcaseOut]:
+    """Take a copy off its shelf."""
+    shelves.unshelve(_copy_or_404(session, copy_id))
+    return _bookcases(session)
 
 
 # ---------------------------------------------------------------- facets ---

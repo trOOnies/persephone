@@ -443,6 +443,8 @@ async function route() {
       await renderAuthors(params);
     } else if (section === "author" && id) {
       await renderAuthorPage(Number(id));
+    } else if (section === "shelves") {
+      await renderShelves();
     } else if (section === "budget") {
       await renderBudget();
     } else if (section === "stats") {
@@ -533,6 +535,7 @@ function libraryShell() {
         <p class="lede">Every book you own, read, or dream of reading.</p>
         <span class="ornament" aria-hidden="true"></span>
       </div>
+      <button type="button" class="btn btn-accent" data-action="add-book" title="Add book (n)">${icon("plus")} Add book</button>
     </div>
     <section class="toolbar" aria-label="Filters">
       <div class="toolbar-row">
@@ -877,8 +880,10 @@ async function renderBookPage(id) {
   setNav(null);
   const hash = location.hash;
   let book;
+  const quotes = loadQuotesQuietly(id); // never fails: the panel shows the error
   try {
     book = await api(`/books/${id}`); // before the swap, so the cover can morph
+    await quotes;
   } catch (error) {
     if (location.hash !== hash) return;
     view.dataset.view = "book";
@@ -896,6 +901,15 @@ async function renderBookPage(id) {
     renderBookDetail(book);
     window.scrollTo(0, 0);
   }, { bookId: id });
+}
+
+// Fetch a book's quotes without painting: the page shows them as it renders.
+async function loadQuotesQuietly(bookId) {
+  try {
+    state.quotes = { bookId, items: await api(`/books/${bookId}/quotes`) };
+  } catch (error) {
+    state.quotes = { bookId, items: [], error: error.message };
+  }
 }
 
 function rememberFocus() {
@@ -997,6 +1011,8 @@ function renderBookDetail(book) {
           </form>
         </section>
 
+        ${quotesPanelHtml(book)}
+
         <section class="panel" aria-labelledby="copies-title">
           <div class="section-title">
             <h2 id="copies-title">Copies</h2>
@@ -1029,6 +1045,7 @@ function renderBookDetail(book) {
     fillBookAuthors(authorsBox, book);
     if (state.bookAuthors?.key !== book.author_ids.join(",")) loadBookAuthors(book);
   }
+  if (!quotesFor(book)) loadQuotes(book.id);
   restoreFocus();
 }
 
@@ -1169,6 +1186,7 @@ function copyHtml(copy) {
         <div><strong>${esc(FORMATS[copy.format] || copy.format)}</strong> · ${esc(copy.owner)}
           ${copy.lent_to ? `<span class="pill lent">Lent to ${esc(copy.lent_to)}</span>` : ""}</div>
         ${details ? `<div class="muted">${esc(details)}</div>` : ""}
+        ${copy.shelf_label ? `<div class="muted">On the shelf: <a href="#/shelves">${esc(copy.shelf_label)}</a></div>` : ""}
         ${copy.notes ? `<div class="muted">${esc(copy.notes)}</div>` : ""}
       </div>
       <div class="copy-actions">
@@ -1889,7 +1907,502 @@ async function submitCopy(event) {
   }
 }
 
-// ------------------------------------------------------------------- stats --
+// ------------------------------------------------------------------ quotes --
+
+function quotesFor(book) {
+  return state.quotes?.bookId === book.id ? state.quotes.items : null;
+}
+
+async function loadQuotes(bookId) {
+  try {
+    state.quotes = { bookId, items: await api(`/books/${bookId}/quotes`) };
+  } catch (error) {
+    state.quotes = { bookId, items: [], error: error.message };
+  }
+  if (state.book?.id === bookId) renderBookDetail(state.book);
+}
+
+function quotesPanelHtml(book) {
+  const quotes = quotesFor(book);
+  let body;
+  if (!quotes) body = '<p class="muted-text">Gathering the quotes…</p>';
+  else if (state.quotes.error) body = `<p class="muted-text">${esc(state.quotes.error)}</p>`;
+  else if (!quotes.length) body = '<p class="muted-text">No quotes yet. Keep the lines that stayed with you.</p>';
+  else body = `<div class="quotes">${quotes.map(quoteHtml).join("")}</div>`;
+  return `
+    <section class="panel" aria-labelledby="quotes-title">
+      <div class="section-title">
+        <h2 id="quotes-title">Quotes${quotes?.length ? ` <span class="count">${quotes.length}</span>` : ""}</h2>
+        <button type="button" class="btn btn-secondary btn-sm" data-key="add-quote" data-action="add-quote">${icon("plus")} Add quote</button>
+      </div>
+      ${body}
+    </section>`;
+}
+
+function quoteHtml(quote) {
+  const source = [quote.speaker, `p. ${quote.page.toLocaleString()}`].filter(Boolean);
+  return `
+    <figure class="quote">
+      <blockquote>${esc(quote.text)}</blockquote>
+      <figcaption>— ${quote.speaker ? `<cite>${esc(quote.speaker)}</cite>, ` : ""}page ${esc(quote.page.toLocaleString())}</figcaption>
+      <div class="quote-actions">
+        <button type="button" class="btn btn-ghost btn-icon" data-key="edit-quote-${quote.id}" data-edit-quote="${quote.id}" aria-label="Edit the quote from ${esc(source.join(", "))}" title="Edit quote">${icon("edit")}</button>
+        <button type="button" class="btn btn-ghost btn-icon" data-delete-quote="${quote.id}" aria-label="Delete the quote from ${esc(source.join(", "))}" title="Delete quote">${icon("trash")}</button>
+      </div>
+    </figure>`;
+}
+
+const quoteDialog = $("#quote-dialog");
+const quoteForm = $("#quote-form");
+
+function openQuoteDialog(quote = null) {
+  quoteForm.reset();
+  showFormError(quoteForm, "");
+  quoteForm.dataset.quoteId = quote ? quote.id : "";
+  $("#quote-dialog-title").textContent = quote ? "Edit quote" : "Add a quote";
+  const els = quoteForm.elements;
+  els.text.value = quote?.text || "";
+  els.page.value = quote?.page ?? "";
+  els.speaker.value = quote?.speaker || "";
+  if (state.book?.pages) els.page.max = state.book.pages;
+  else els.page.max = 100000;
+  openDialog(quoteDialog);
+  els.text.focus();
+}
+
+async function submitQuote(event) {
+  event.preventDefault();
+  const els = quoteForm.elements;
+  const payload = {
+    text: els.text.value.trim(),
+    page: numberOrNull(els.page.value),
+    speaker: els.speaker.value.trim() || null,
+  };
+  if (!payload.text) { showFormError(quoteForm, "Type the quote first."); els.text.focus(); return; }
+  if (!payload.page || !Number.isInteger(payload.page) || payload.page < 1) {
+    showFormError(quoteForm, "Which page is it on? Use a whole number from 1.");
+    els.page.focus();
+    return;
+  }
+  const id = quoteForm.dataset.quoteId;
+  const book = state.book;
+  const submit = $('button[type="submit"]', quoteForm);
+  submit.disabled = true;
+  try {
+    if (id) await api(`/quotes/${id}`, { method: "PATCH", body: payload });
+    else await api(`/books/${book.id}/quotes`, { method: "POST", body: payload });
+    closeDialog(quoteDialog);
+    toast(id ? "Quote updated" : "Quote saved");
+    await loadQuotes(book.id);
+  } catch (error) {
+    showFormError(quoteForm, error.message);
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function deleteQuote(id) {
+  if (!(await confirmDialog("Delete this quote? This cannot be undone."))) return;
+  const book = state.book;
+  try {
+    await api(`/quotes/${id}`, { method: "DELETE" });
+    toast("Quote deleted");
+    await loadQuotes(book.id);
+  } catch (error) { toast(error.message, { error: true }); }
+}
+
+// ----------------------------------------------------------------- shelves --
+
+const MAX_BOOKCASES = 10;
+
+function coverSrc(book) {
+  return book.local_cover
+    || book.cover_url
+    || (state.config.openlibrary && book.isbn
+      ? `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(book.isbn)}-L.jpg?default=false`
+      : null);
+}
+
+function spineSize(book) {
+  // Thicker for longer books; a little height variety, steady for each title.
+  const hash = hashString(book.title);
+  const width = book.pages ? Math.round(Math.min(54, Math.max(16, 12 + book.pages / 16))) : 24 + (hash % 9);
+  const height = 0.8 + ((hash >>> 4) % 17) / 100;
+  return { width, height };
+}
+
+function spineHtml(book, inserting = -1) {
+  const { width, height } = spineSize(book);
+  const src = coverSrc(book);
+  const variant = hashString(book.title) % 6;
+  const by = book.authors.length ? ` by ${book.authors.join(", ")}` : "";
+  const lent = book.lent_to ? ` (lent to ${book.lent_to})` : "";
+  const img = src ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" data-cover>` : "";
+  // While it goes in, the book also has its front cover, to turn it towards the shelf.
+  const cover = inserting >= 0
+    ? `<span class="spine-cover cover-art v${variant}" aria-hidden="true"><span class="cover-title">${esc(book.title)}</span>${img}</span>`
+    : "";
+  return `
+    <li class="spine-slot" data-slot="${book.copy_id}">
+      <button type="button" class="spine v${variant}${book.lent_to ? " is-lent" : ""}${inserting >= 0 ? " is-inserting" : ""}"
+        draggable="true" data-spine="${book.copy_id}" data-key="spine-${book.copy_id}"
+        style="--w:${width}px;--h:${height}${inserting >= 0 ? `;--delay:${inserting * 90}ms` : ""}"
+        aria-label="${esc(book.title + by + lent)}" title="${esc(book.title + by + lent)}">
+        <span class="spine-face">${img}<span class="spine-title">${esc(book.title)}</span></span>
+        ${cover}
+      </button>
+    </li>`;
+}
+
+function shelfName(bookcase, shelf) {
+  return `${bookcase.name}, shelf ${shelf.position + 1}`;
+}
+
+function shelfHtml(bookcase, shelf) {
+  const inserted = state.inserted || new Map();
+  return `
+    <div class="shelf" data-shelf="${shelf.id}">
+      <ol class="shelf-books" aria-label="${esc(`${shelfName(bookcase, shelf)}: ${plural(shelf.books.length, "book")}`)}">
+        ${shelf.books.map((b) => spineHtml(b, inserted.has(b.copy_id) ? inserted.get(b.copy_id) : -1)).join("")}
+        <li class="shelf-add-slot">
+          <button type="button" class="shelf-add" data-shelve="${shelf.id}" data-key="shelve-${shelf.id}"
+            aria-label="${esc(`Put books on ${shelfName(bookcase, shelf)}`)}" title="Put books on this shelf">${icon("plus")}</button>
+        </li>
+      </ol>
+    </div>`;
+}
+
+function bookcaseHtml(bookcase) {
+  const count = bookcase.shelves.reduce((n, s) => n + s.books.length, 0);
+  return `
+    <section class="bookcase" data-bookcase="${bookcase.id}" aria-labelledby="bookcase-${bookcase.id}">
+      <header class="bookcase-head">
+        <div>
+          <h2 id="bookcase-${bookcase.id}">${esc(bookcase.name)}</h2>
+          <p class="muted-text">${plural(bookcase.shelves.length, "shelf", "shelves")} · ${plural(count, "book")}</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-sm" data-key="edit-bookcase-${bookcase.id}" data-edit-bookcase="${bookcase.id}">${icon("edit")} Edit</button>
+          <button type="button" class="btn btn-sm btn-danger" data-delete-bookcase="${bookcase.id}">${icon("trash")} Delete</button>
+        </div>
+      </header>
+      <div class="bookcase-frame">
+        ${bookcase.shelves.map((shelf) => shelfHtml(bookcase, shelf)).join("")}
+      </div>
+    </section>`;
+}
+
+async function renderShelves() {
+  setNav("shelves");
+  setTitle("Shelves");
+  const bookcases = await api("/bookcases");
+  if (parseHash().parts[0] !== "shelves") return; // went somewhere else meanwhile
+  view.dataset.view = "shelves";
+  paintShelves(bookcases);
+}
+
+function paintShelves(bookcases) {
+  state.bookcases = bookcases;
+  if (view.dataset.view !== "shelves") return;
+  const restoreFocus = rememberFocus();
+  const full = bookcases.length >= MAX_BOOKCASES;
+  view.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>Shelves</h1>
+        <p class="lede">Your physical libraries, spine by spine.</p>
+        <span class="ornament" aria-hidden="true"></span>
+      </div>
+      ${bookcases.length ? `<div class="page-head-actions">
+        ${full ? `<span class="muted-text">That's ${MAX_BOOKCASES} libraries, the most there can be.</span>` : ""}
+        <button type="button" class="btn btn-accent" data-key="new-bookcase" data-action="new-bookcase"${full ? " disabled" : ""}>${icon("plus")} New library</button>
+      </div>` : ""}
+    </div>
+    ${bookcases.length
+      ? `<div class="bookcases">${bookcases.map(bookcaseHtml).join("")}</div>
+         <p class="hint shelves-hint">Drag a book to move it, or click it for more options. The <strong>+</strong> at the end of a shelf puts physical books you own on it.</p>`
+      : `<div class="empty"><h2>No shelves yet</h2>
+          <p>Build a physical library (up to ${MAX_BOOKCASES}, with 1 to 5 shelves each) and put the books you own on it.</p>
+          <button type="button" class="btn btn-accent" data-key="new-bookcase" data-action="new-bookcase">${icon("plus")} Build your first library</button></div>`}`;
+  state.inserted = null; // the books go in once
+  restoreFocus();
+}
+
+function findSpine(copyId) {
+  for (const bookcase of state.bookcases || []) {
+    for (const shelf of bookcase.shelves) {
+      const index = shelf.books.findIndex((b) => b.copy_id === copyId);
+      if (index >= 0) return { bookcase, shelf, index, book: shelf.books[index] };
+    }
+  }
+  return null;
+}
+
+async function shelfChange(request, { inserted = [], message } = {}) {
+  try {
+    const bookcases = await request();
+    state.inserted = new Map(inserted.map((id, i) => [id, i]));
+    paintShelves(bookcases);
+    if (message) toast(message);
+    return true;
+  } catch (error) {
+    toast(error.message, { error: true });
+    return false;
+  }
+}
+
+function placeCopies(shelfId, copyIds, position = null, options = {}) {
+  return shelfChange(() => api(`/shelves/${shelfId}/copies`, {
+    method: "POST", body: { copy_ids: copyIds, position },
+  }), options);
+}
+
+// --- physical library dialog
+
+const bookcaseDialog = $("#bookcase-dialog");
+const bookcaseForm = $("#bookcase-form");
+
+function openBookcaseDialog(bookcase = null) {
+  bookcaseForm.reset();
+  showFormError(bookcaseForm, "");
+  bookcaseForm.dataset.bookcaseId = bookcase ? bookcase.id : "";
+  $("#bookcase-dialog-title").textContent = bookcase ? `Edit “${bookcase.name}”` : "New library";
+  bookcaseForm.elements.name.value = bookcase?.name || "";
+  bookcaseForm.elements.shelves.value = String(bookcase ? bookcase.shelves.length : 3);
+  syncShelvesHint();
+  openDialog(bookcaseDialog);
+  bookcaseForm.elements.name.focus();
+}
+
+function syncShelvesHint() {
+  const hint = $("#bc-shelves-hint");
+  const bookcase = state.bookcases?.find((b) => String(b.id) === bookcaseForm.dataset.bookcaseId);
+  const wanted = Number(bookcaseForm.elements.shelves.value);
+  const removed = bookcase ? bookcase.shelves.slice(wanted) : [];
+  const moving = removed.reduce((n, s) => n + s.books.length, 0);
+  hint.hidden = !moving;
+  if (moving) {
+    const which = removed.length === 1 ? `Shelf ${wanted + 1} holds` : `Shelves ${wanted + 1}–${bookcase.shelves.length} hold`;
+    hint.textContent = `${which} ${plural(moving, "book")}: ${moving === 1 ? "it moves" : "they move"} to the end of shelf ${wanted}.`;
+  }
+}
+
+async function submitBookcase(event) {
+  event.preventDefault();
+  const id = bookcaseForm.dataset.bookcaseId;
+  const body = {
+    name: bookcaseForm.elements.name.value.trim() || null,
+    shelves: Number(bookcaseForm.elements.shelves.value),
+  };
+  const submit = $('button[type="submit"]', bookcaseForm);
+  submit.disabled = true;
+  try {
+    const bookcases = id
+      ? await api(`/bookcases/${id}`, { method: "PATCH", body })
+      : await api("/bookcases", { method: "POST", body });
+    closeDialog(bookcaseDialog);
+    paintShelves(bookcases);
+    const name = id ? bookcases.find((b) => String(b.id) === id)?.name : bookcases.at(-1)?.name;
+    toast(id ? `“${name}” updated` : `“${name}” is ready for books`);
+  } catch (error) {
+    showFormError(bookcaseForm, error.message);
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function deleteBookcase(id) {
+  const bookcase = state.bookcases.find((b) => b.id === id);
+  if (!bookcase) return;
+  const count = bookcase.shelves.reduce((n, s) => n + s.books.length, 0);
+  const text = `Delete “${bookcase.name}”?${count ? ` Its ${plural(count, "book")} come off the shelves, but stay in your collection.` : ""}`;
+  if (!(await confirmDialog(text))) return;
+  shelfChange(() => api(`/bookcases/${id}`, { method: "DELETE" }), { message: `“${bookcase.name}” deleted` });
+}
+
+// --- put books on a shelf
+
+const shelveDialog = $("#shelve-dialog");
+const shelveForm = $("#shelve-form");
+
+async function openShelveDialog(shelfId) {
+  const bookcase = state.bookcases.find((b) => b.shelves.some((s) => s.id === shelfId));
+  const shelf = bookcase.shelves.find((s) => s.id === shelfId);
+  shelveForm.dataset.shelfId = shelfId;
+  showFormError(shelveForm, "");
+  $("#shelve-dialog-title").textContent = `Put books on ${shelfName(bookcase, shelf)}`;
+  const filter = $("#shelve-filter");
+  filter.value = "";
+  const list = $("#shelve-list");
+  const legend = $("legend", list).outerHTML;
+  list.innerHTML = `${legend}<p class="muted-text">Looking for books…</p>`;
+  const submit = $("#shelve-submit");
+  submit.disabled = true;
+  openDialog(shelveDialog);
+  let copies;
+  try {
+    copies = await api("/shelves/available");
+  } catch (error) {
+    list.innerHTML = legend;
+    showFormError(shelveForm, error.message);
+    return;
+  }
+  filter.hidden = copies.length < 8;
+  list.innerHTML = legend + (copies.length
+    ? copies.map((c) => `
+      <label class="shelve-option" data-filter-text="${esc(`${c.title} ${c.authors.join(" ")}`.toLowerCase())}">
+        <input type="checkbox" name="copy" value="${c.copy_id}">
+        <span><strong>${esc(c.title)}</strong>
+          <small>${esc([c.authors.join(", "), FORMATS[c.format], c.owner].filter(Boolean).join(" · "))}</small></span>
+      </label>`).join("")
+    : `<p class="muted-text">Every physical book you own is already on a shelf.
+        Mark a book as owned, or add a physical copy to one, to shelve it.</p>`);
+  syncShelveSubmit();
+  (copies.length ? (filter.hidden ? $("input", list) : filter) : $("[data-close]", shelveForm)).focus();
+}
+
+function syncShelveSubmit() {
+  const checked = $$('input[name="copy"]:checked', shelveForm).length;
+  const submit = $("#shelve-submit");
+  submit.disabled = !checked;
+  submit.textContent = checked > 1 ? `Put ${checked} books on the shelf` : "Put on the shelf";
+}
+
+async function submitShelve(event) {
+  event.preventDefault();
+  const ids = $$('input[name="copy"]:checked', shelveForm).map((input) => Number(input.value));
+  if (!ids.length) return;
+  closeDialog(shelveDialog);
+  await placeCopies(Number(shelveForm.dataset.shelfId), ids, null, {
+    inserted: ids,
+    message: ids.length === 1 ? "Book shelved" : `${plural(ids.length, "book")} shelved`,
+  });
+}
+
+// --- one book on a shelf
+
+const spineDialog = $("#spine-dialog");
+
+function ordinal(n) {
+  const rules = new Intl.PluralRules("en", { type: "ordinal" });
+  const suffix = { one: "st", two: "nd", few: "rd", other: "th" }[rules.select(n)];
+  return `${n}${suffix}`;
+}
+
+function openSpineDialog(copyId) {
+  const found = findSpine(copyId);
+  if (!found) return;
+  spineDialog.dataset.copyId = copyId;
+  syncSpineDialog();
+  openDialog(spineDialog);
+  $("#spine-open").focus();
+}
+
+function syncSpineDialog() {
+  const found = findSpine(Number(spineDialog.dataset.copyId));
+  if (!found) { closeDialog(spineDialog); return; }
+  const { bookcase, shelf, index, book } = found;
+  $("#spine-dialog-title").textContent = book.title;
+  const owner = [FORMATS[book.format], book.owner, book.lent_to && `lent to ${book.lent_to}`].filter(Boolean).join(" · ");
+  $("#spine-where").textContent = `${shelfName(bookcase, shelf)}, ${ordinal(index + 1)} from the left. ${owner}.`;
+  $("#spine-open").href = `#/book/${book.book_id}`;
+  $('[data-spine-action="left"]', spineDialog).disabled = index === 0;
+  $('[data-spine-action="right"]', spineDialog).disabled = index === shelf.books.length - 1;
+  const select = $("#spine-shelf");
+  select.innerHTML = state.bookcases.map((bc) => `<optgroup label="${esc(bc.name)}">${bc.shelves.map((s) => `
+    <option value="${s.id}"${s.id === shelf.id ? " disabled" : ""}>Shelf ${s.position + 1} (${plural(s.books.length, "book")})${s.id === shelf.id ? ", here" : ""}</option>`).join("")}</optgroup>`).join("");
+  const other = $("option:not([disabled])", select);
+  select.value = other ? other.value : "";
+  select.disabled = !other;
+  $('[data-spine-action="move"]', spineDialog).disabled = !other;
+}
+
+spineDialog.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-spine-action]");
+  if (!button || button.disabled) return;
+  const copyId = Number(spineDialog.dataset.copyId);
+  const found = findSpine(copyId);
+  if (!found) return;
+  const action = button.dataset.spineAction;
+  if (action === "left" || action === "right") {
+    const position = found.index + (action === "left" ? -1 : 1);
+    if (await placeCopies(found.shelf.id, [copyId], position)) syncSpineDialog();
+    button.disabled ? $("#spine-open").focus() : button.focus();
+  } else if (action === "move") {
+    const shelfId = Number($("#spine-shelf").value);
+    closeDialog(spineDialog);
+    await placeCopies(shelfId, [copyId], null, { inserted: [copyId], message: `Moved “${found.book.title}”` });
+  } else if (action === "remove") {
+    closeDialog(spineDialog);
+    await shelfChange(() => api(`/copies/${copyId}/shelf`, { method: "DELETE" }), {
+      message: `“${found.book.title}” is off the shelf`,
+    });
+  }
+});
+
+// --- drag and drop
+
+let draggedCopy = null;
+
+function clearDropMarks() {
+  for (const el of $$(".is-drop-target, .drop-before", view)) el.classList.remove("is-drop-target", "drop-before");
+}
+
+// Where a drop at clientX lands on the shelf: the index among the other books.
+function dropIndex(list, clientX) {
+  const slots = $$(".spine-slot", list).filter((slot) => Number(slot.dataset.slot) !== draggedCopy);
+  const at = slots.findIndex((slot) => {
+    const r = slot.getBoundingClientRect();
+    return clientX < r.left + r.width / 2;
+  });
+  return { index: at < 0 ? slots.length : at, before: at < 0 ? $(".shelf-add-slot", list) : slots[at] };
+}
+
+view.addEventListener("dragstart", (event) => {
+  const spine = event.target.closest?.("[data-spine]");
+  if (!spine) return;
+  draggedCopy = Number(spine.dataset.spine);
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", spine.getAttribute("aria-label"));
+  spine.closest(".spine-slot").classList.add("is-dragging");
+});
+
+view.addEventListener("dragover", (event) => {
+  const list = draggedCopy !== null && event.target.closest?.(".shelf-books");
+  if (!list) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+  const { before } = dropIndex(list, event.clientX);
+  if (!before.classList.contains("drop-before") || !list.classList.contains("is-drop-target")) {
+    clearDropMarks();
+    list.classList.add("is-drop-target");
+    before.classList.add("drop-before");
+  }
+});
+
+view.addEventListener("dragleave", (event) => {
+  const list = event.target.closest?.(".shelf-books");
+  if (list && !list.contains(event.relatedTarget)) clearDropMarks();
+});
+
+view.addEventListener("drop", async (event) => {
+  const list = draggedCopy !== null && event.target.closest?.(".shelf-books");
+  if (!list) return;
+  event.preventDefault();
+  const copyId = draggedCopy;
+  const shelfId = Number(list.closest("[data-shelf]").dataset.shelf);
+  const { index } = dropIndex(list, event.clientX);
+  clearDropMarks();
+  const from = findSpine(copyId);
+  if (from && from.shelf.id === shelfId && from.index === index) return; // put back where it was
+  await placeCopies(shelfId, [copyId], index, { inserted: from?.shelf.id === shelfId ? [] : [copyId] });
+});
+
+view.addEventListener("dragend", () => {
+  draggedCopy = null;
+  clearDropMarks();
+  for (const el of $$(".is-dragging", view)) el.classList.remove("is-dragging");
+});
 
 // ------------------------------------------------------------------ budget --
 
@@ -2311,6 +2824,8 @@ function renderHelp() {
         <a href="#help-start">🚀 Getting started</a>
         <a href="#help-reading">📖 Tracking your reading</a>
         <a href="#help-copies">📚 Copies &amp; lending</a>
+        <a href="#help-quotes">💬 Quotes</a>
+        <a href="#help-shelves">🪵 Shelves</a>
         <a href="#help-find">🔎 Finding books</a>
         <a href="#help-authors">✍️ Authors</a>
         <a href="#help-budget">💰 Budget</a>
@@ -2322,7 +2837,7 @@ function renderHelp() {
       <section class="help-section panel" id="help-start">
         <h2>🚀 Getting started: add your first book</h2>
         <ol class="help-steps">
-          <li>Click the <span class="help-btn">＋ Add book</span> button at the top right.</li>
+          <li>In the library, click the <span class="help-btn">＋ Add book</span> button at the top right of the page.</li>
           <li>Got the book nearby? Type the <strong>ISBN</strong> (the number above the barcode) and press
             <span class="help-btn">Look up</span>. ✨ The title, author, cover and more <mark>fill themselves in</mark>.</li>
           <li>No ISBN? No problem. Just type the <strong>title</strong>. It's the only thing you <em>must</em> fill in.</li>
@@ -2370,6 +2885,28 @@ function renderHelp() {
           <li>🤝 Lent a book to a friend? Edit the copy and fill in <strong>“Lent to”</strong>.
             It gets a <span class="pill lent">Lent</span> badge, so you'll <mark>never forget who has it</mark>.</li>
           <li>↩️ When it comes back, press the <strong>return</strong> arrow next to the copy.</li>
+        </ul>
+      </section>
+
+      <section class="help-section panel" id="help-quotes">
+        <h2>💬 Quotes</h2>
+        <p>Found a line worth keeping? On the book's page, press <span class="help-btn">＋ Add quote</span>,
+          type (or paste) the passage, its <strong>page</strong> and, if you like, <strong>who said it</strong>:
+          a character, the narrator… Quotes are listed <mark>in page order</mark> and are part of your backups.</p>
+      </section>
+
+      <section class="help-section panel" id="help-shelves">
+        <h2>🪵 Shelves: your physical libraries</h2>
+        <ul class="help-list">
+          <li>🏗️ Open the <strong>Shelves</strong> tab and press <span class="help-btn">＋ New library</span>.
+            Give it a name (“Living room”) and pick <strong>1 to 5 shelves</strong>. You can have up to <mark>10 libraries</mark>.</li>
+          <li>📕 Press the <strong>＋</strong> at the end of a shelf and tick the books to put there.
+            Only <strong>physical books you own</strong> can go on a shelf, each copy on one shelf at a time.</li>
+          <li>🔄 Each book <mark>turns and slides in</mark>, showing its spine: a slice from the middle of its cover,
+            or its colors when it has no cover. Thicker books (more pages) get wider spines.</li>
+          <li>✋ <strong>Drag</strong> a spine to reorder it or move it to another shelf. Or click it to move it left or right,
+            send it to another shelf, open its page, or take it off the shelf.</li>
+          <li>🧭 A book's page tells you <strong>where it stands</strong>, under Copies.</li>
         </ul>
       </section>
 
@@ -2444,7 +2981,7 @@ function renderHelp() {
           <li>⌨️ Press <kbd>/</kbd> to jump straight to the search box.</li>
           <li>⌨️ Press <kbd>N</kbd> to add a new book.</li>
           <li>🌙 Prefer dark screens? The <strong>moon button</strong> at the top switches between light and dark.</li>
-          <li>🚪 Done for the day? The <strong>door button</strong> next to it is <em>Save and Exit</em>: it stops Persephone and closes the tab.</li>
+          <li>🚪 Done for the day? The <strong>door button</strong> next to it is <em>Save and Exit</em>: it stops Persephone and says goodbye. You can then close the tab.</li>
           <li>🏠 Click the <strong>Persephone</strong> logo at any time to go back to your library. That's where the library lives now: there is no separate Library tab.</li>
         </ul>
       </section>
@@ -2620,29 +3157,41 @@ function syncThemeButton() {
 
 async function saveAndExit() {
   const ok = await confirmDialog(
-    "Save and exit Persephone? Everything you changed is already saved. This stops the app and closes this tab.",
+    "Save and exit Persephone? Everything you changed is already saved. This stops the app.",
     "Save and Exit",
   );
   if (!ok) return;
+  // Get the logo now: once the server stops, nothing more can be loaded.
+  let logo = null;
+  try {
+    const response = await fetch("/static/favicon.svg");
+    if (response.ok) logo = URL.createObjectURL(await response.blob());
+  } catch { /* the header's logo is used instead */ }
   try {
     await api("/shutdown", { method: "POST" });
   } catch (error) {
     toast(error.message, { error: true });
     return;
   }
+  for (const button of document.querySelectorAll(".topbar button")) button.disabled = true;
+  if (toastEl.matches(":popover-open")) toastEl.hidePopover();
   setTitle("Closed");
-  // Only the logo and the farewell are left: the navbar and footer lead nowhere now.
-  const logo = $(".brand-mark").outerHTML;
   document.body.classList.add("is-closed");
   view.dataset.view = "closed";
   view.innerHTML = `
-    <div class="farewell">
-      ${logo}
-      <h2>See you soon</h2>
-      <p>Persephone has stopped and your library is saved. If this tab stays open, you can close it.</p>
+    <div class="closed">
+      ${logo ? `<img class="closed-logo" src="${logo}" alt="Persephone" width="132" height="132">` : ""}
+      <h1>See you soon</h1>
+      <p>Persephone has stopped and your library is saved. You can close this tab now.</p>
     </div>`;
-  // Browsers only let a page close tabs that a script opened; otherwise this does nothing.
-  window.close();
+  if (!logo) {
+    const mark = $(".brand-mark").cloneNode(true);
+    mark.setAttribute("class", "closed-logo");
+    mark.removeAttribute("aria-hidden");
+    mark.setAttribute("role", "img");
+    mark.setAttribute("aria-label", "Persephone");
+    $(".closed", view).prepend(mark);
+  }
 }
 
 // ------------------------------------------------------------------ events --
@@ -2670,6 +3219,24 @@ document.addEventListener("click", async (event) => {
   }
 
   if (target.closest("[data-close]")) { closeDialog(target.closest("dialog")); return; }
+
+  const spine = target.closest("[data-spine]");
+  if (spine) { openSpineDialog(Number(spine.dataset.spine)); return; }
+
+  const shelve = target.closest("[data-shelve]");
+  if (shelve) { openShelveDialog(Number(shelve.dataset.shelve)); return; }
+
+  const editBookcase = target.closest("[data-edit-bookcase]");
+  if (editBookcase) { openBookcaseDialog(state.bookcases.find((b) => b.id === Number(editBookcase.dataset.editBookcase))); return; }
+
+  const deleteBookcaseButton = target.closest("[data-delete-bookcase]");
+  if (deleteBookcaseButton) { deleteBookcase(Number(deleteBookcaseButton.dataset.deleteBookcase)); return; }
+
+  const editQuote = target.closest("[data-edit-quote]");
+  if (editQuote) { openQuoteDialog(quotesFor(state.book)?.find((q) => q.id === Number(editQuote.dataset.editQuote))); return; }
+
+  const deleteQuoteButton = target.closest("[data-delete-quote]");
+  if (deleteQuoteButton) { deleteQuote(Number(deleteQuoteButton.dataset.deleteQuote)); return; }
 
   const editCopy = target.closest("[data-edit-copy]");
   if (editCopy) { openCopyDialog(state.book.copies.find((c) => c.id === Number(editCopy.dataset.editCopy))); return; }
@@ -2704,6 +3271,8 @@ document.addEventListener("click", async (event) => {
   else if (action === "edit-book") openBookDialog(state.book);
   else if (action === "edit-author") openAuthorDialog(state.authorPage.author);
   else if (action === "add-copy") openCopyDialog();
+  else if (action === "add-quote") openQuoteDialog();
+  else if (action === "new-bookcase") openBookcaseDialog();
   else if (action === "clear-rating") patchBook({ rating: null }, "Rating cleared");
   else if (action === "delete-book") {
     const book = state.book;
@@ -2721,6 +3290,15 @@ document.addEventListener("change", (event) => {
   const dateInput = event.target.closest("[data-date]");
   if (dateInput) patchBook({ [dateInput.dataset.date]: dateInput.value || null }, "Date saved");
   if (event.target.id === "f-ownership") syncOwnedFields();
+  if (event.target.id === "bc-shelves") syncShelvesHint();
+  if (event.target.name === "copy" && event.target.closest("#shelve-list")) syncShelveSubmit();
+});
+
+$("#shelve-filter").addEventListener("input", (event) => {
+  const words = event.target.value.toLowerCase().split(/\s+/).filter(Boolean);
+  for (const option of $$(".shelve-option", shelveForm)) {
+    option.hidden = !words.every((w) => option.dataset.filterText.includes(w));
+  }
 });
 
 document.addEventListener("submit", (event) => {
@@ -2753,7 +3331,6 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-$("#add-book").addEventListener("click", () => openBookDialog());
 $("#isbn-lookup").addEventListener("click", lookupIsbn);
 $("#f-isbn").addEventListener("keydown", (e) => {
   if (e.key !== "Enter") return;
@@ -2763,6 +3340,9 @@ $("#f-isbn").addEventListener("keydown", (e) => {
 });
 bookForm.addEventListener("submit", submitBook);
 copyForm.addEventListener("submit", submitCopy);
+quoteForm.addEventListener("submit", submitQuote);
+bookcaseForm.addEventListener("submit", submitBookcase);
+shelveForm.addEventListener("submit", submitShelve);
 
 $("#save-exit").addEventListener("click", saveAndExit);
 $("#theme-toggle").addEventListener("click", toggleTheme);
