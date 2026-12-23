@@ -439,8 +439,11 @@ def import_yaml(session: Session, folder: Path, *, default_owner: str) -> Import
 # ------------------------------------------------------------------ files ---
 
 
-def read_csv(path: Path) -> tuple[list[str], list[dict[str, Any]]]:
-    text = path.read_text("utf-8-sig")
+def read_csv(data: bytes) -> tuple[list[str], list[dict[str, Any]]]:
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252")  # what Excel saves on Windows
     try:
         dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
     except csv.Error:
@@ -462,14 +465,20 @@ def _json_records(payload: Any) -> list[Any]:
 
 def import_file(session: Session, path: Path, *, default_owner: str) -> ImportSummary:
     """Import one ``.csv`` or ``.json`` file. Existing books keep their edits."""
-    if path.suffix.lower() == ".csv":
-        fieldnames, rows = read_csv(path)
+    return import_bytes(session, path.name, path.read_bytes(), default_owner=default_owner)
+
+
+def import_bytes(session: Session, name: str, data: bytes, *, default_owner: str) -> ImportSummary:
+    """Import the contents of a file called ``name``, as :func:`import_file` does."""
+    suffix = Path(name).suffix.lower()
+    if suffix == ".csv":
+        fieldnames, rows = read_csv(data)
         to_record = goodreads_record if is_goodreads(fieldnames) else generic_record
         records: list[Any] = [to_record(row, default_owner) for row in rows]
         first_row = 2  # line 1 is the header
         unit = "row"
-    elif path.suffix.lower() == ".json":
-        payload = json.loads(path.read_text("utf-8"))
+    elif suffix == ".json":
+        payload = json.loads(data.decode("utf-8"))
         records = [
             generic_record(item, default_owner) if isinstance(item, dict) else item
             for item in _json_records(payload)
@@ -477,7 +486,7 @@ def import_file(session: Session, path: Path, *, default_owner: str) -> ImportSu
         first_row = 1
         unit = "book"
     else:
-        raise userdata.FormatError(f"unsupported file type: {path.suffix or path.name}")
+        raise userdata.FormatError(f"unsupported file type: {suffix or name}")
 
     summary = ImportSummary()
     for offset, record in enumerate(records):
@@ -486,15 +495,15 @@ def import_file(session: Session, path: Path, *, default_owner: str) -> ImportSu
             [record],
             default_owner=default_owner,
             overwrite_personal=False,
-            source=f"{path.name} {unit} {first_row + offset}",
+            source=f"{name} {unit} {first_row + offset}",
         )
         part.errors = [error.replace(" #1", "", 1) for error in part.errors]
         summary = summary.merge(part)
-    if path.suffix.lower() == ".json" and isinstance(payload, dict):
+    if suffix == ".json" and isinstance(payload, dict):
         summary.errors += userdata.import_details(
             session,
-            authors=userdata._numbered(payload.get("authors"), f"{path.name} author"),
-            publishers=userdata._numbered(payload.get("publishers"), f"{path.name} publisher"),
+            authors=userdata._numbered(payload.get("authors"), f"{name} author"),
+            publishers=userdata._numbered(payload.get("publishers"), f"{name} publisher"),
         )
     return summary
 
@@ -519,7 +528,7 @@ def import_folder(session: Session, folder: Path, *, default_owner: str, out=Non
     for path in files:
         try:
             part = import_file(session, path, default_owner=default_owner)
-        except (json.JSONDecodeError, UnicodeDecodeError, userdata.FormatError) as exc:
+        except (json.JSONDecodeError, UnicodeDecodeError, csv.Error, userdata.FormatError) as exc:
             part = ImportSummary(errors=[f"{path.name}: {exc}"])
         print(f"{path.name}: ", end="", file=out)
         userdata.print_summary(part, out=out)
