@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 from fastapi.testclient import TestClient
 
-from persephone import __version__
+from persephone import __version__, api
 from persephone.config import Settings
 from persephone.openlibrary import OpenLibraryError
 from persephone.web import create_app
@@ -240,8 +240,6 @@ def test_stop_server_signals_itself_or_the_reloader(monkeypatch):
     import os
     import signal
 
-    from persephone import api
-
     sent = []
     monkeypatch.setattr(os, "kill", lambda pid, sig: sent.append((pid, sig)))
     monkeypatch.delenv(api.SUPERVISOR_PID_ENV, raising=False)
@@ -285,3 +283,50 @@ def test_only_local_host_names_are_answered(settings, client):
 def test_scripts_are_served_as_javascript(client):
     content_type = client.get("/static/app.js").headers["content-type"]
     assert content_type.startswith("text/javascript")
+
+
+# --------------------------------------------------------------- CSV upload --
+
+
+def upload(client, data, name="books.csv"):
+    return client.post("/api/import/file", params={"name": name}, content=data)
+
+
+def test_upload_a_goodreads_export(client, add_book):
+    add_book("Circe", authors=["Madeline Miller"], rating=2)
+    data = (
+        "Book Id,Title,Author,My Rating,Exclusive Shelf,Bookshelves,Owned Copies\n"
+        "1,Circe,Madeline Miller,5,read,,0\n"
+        '2,"Dune (Dune Chronicles, #1)",Frank Herbert,4,read,sci-fi,1\n'
+    )
+    response = upload(client, data.encode(), "goodreads_library_export.CSV")
+    assert response.status_code == 200, response.text
+    assert response.json()["created"] == 1
+    books = {b["title"]: b for b in client.get("/api/books").json()["items"]}
+    assert books["Circe"]["rating"] == 2  # edits made in the app are kept
+    assert books["Dune"]["series"] == "Dune Chronicles"
+
+
+def test_upload_a_csv_saved_by_excel_on_windows(client):
+    response = upload(client, "Título;Autor\nCien años;García Márquez\n".encode("cp1252"))
+    assert response.json()["created"] == 1
+    book = client.get("/api/books").json()["items"][0]
+    assert book["title"] == "Cien años"
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "message"),
+    [
+        ("books.json", b"[]", "Only .csv"),
+        ("books.csv", b"title\n\x81\xff\n", "not a valid CSV"),
+    ],
+)
+def test_upload_rejects_other_files(client, name, data, message):
+    response = upload(client, data, name)
+    assert response.status_code == 422
+    assert message in response.json()["detail"]
+
+
+def test_upload_rejects_huge_files(client, monkeypatch):
+    monkeypatch.setattr(api, "MAX_IMPORT_BYTES", 10)
+    assert upload(client, b"title\n" + b"A" * 20).status_code == 413

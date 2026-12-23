@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import os
 import signal
@@ -22,7 +23,17 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from persephone import __version__, budget, covers, openlibrary, photos, services, shelves, userdata
+from persephone import (
+    __version__,
+    budget,
+    covers,
+    importer,
+    openlibrary,
+    photos,
+    services,
+    shelves,
+    userdata,
+)
 from persephone import isbn as isbn_utils
 from persephone.config import Settings
 from persephone.models import Book
@@ -61,6 +72,9 @@ router = APIRouter(prefix="/api")
 
 #: Set by ``persephone.web.main`` to the reloader's PID when running with ``--reload``.
 SUPERVISOR_PID_ENV = "PERSEPHONE_SUPERVISOR_PID"
+
+#: Largest CSV file that can be uploaded. Goodreads needs about 1 MB for 3000 books.
+MAX_IMPORT_BYTES = 20 * 1024 * 1024
 
 
 def get_session(request: Request) -> Iterator[Session]:
@@ -648,5 +662,46 @@ def import_data(
         summary = userdata.import_data(session, payload, default_owner=settings.default_owner)
     except userdata.FormatError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    _save_covers_later(request, background, session)
+    return summary
+
+
+async def _uploaded_file(request: Request) -> bytes:
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > MAX_IMPORT_BYTES:
+            limit = MAX_IMPORT_BYTES // (1024 * 1024)
+            raise HTTPException(status_code=413, detail=f"The file is larger than {limit} MB")
+    return bytes(data)
+
+
+@router.post(
+    "/import/file",
+    response_model=ImportSummary,
+    tags=["backup"],
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "description": "The CSV file itself (not a form).",
+            "content": {"text/csv": {"schema": {"type": "string", "format": "binary"}}},
+        }
+    },
+)
+def import_csv(
+    name: Annotated[str, Query(description="File name, ending in .csv")],
+    data: Annotated[bytes, Depends(_uploaded_file)],
+    session: SessionDep,
+    settings: SettingsDep,
+    request: Request,
+    background: BackgroundTasks,
+) -> ImportSummary:
+    """Add books from a Goodreads export or any CSV file. Existing books keep their edits."""
+    if not name.lower().endswith(".csv"):
+        raise HTTPException(status_code=422, detail="Only .csv files can be imported here")
+    try:
+        summary = importer.import_bytes(session, name, data, default_owner=settings.default_owner)
+    except (UnicodeDecodeError, csv.Error) as exc:
+        raise HTTPException(status_code=422, detail=f"{name} is not a valid CSV file") from exc
     _save_covers_later(request, background, session)
     return summary

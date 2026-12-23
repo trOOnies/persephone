@@ -233,7 +233,8 @@ min_rating`, `sort`, `order`, `limit`, `offset`) ·
 `GET /api/carts | /api/carts/active | /api/carts/{id}` · `POST /api/carts/active/items` ·
 `PATCH/DELETE /api/carts/{id}` · `POST /api/carts/{id}/save | buy | edit` ·
 `PATCH/DELETE /api/cart-items/{id}` ·
-`GET /api/covers` · `POST /api/covers/download` · `GET /api/export` · `POST /api/import`.
+`GET /api/covers` · `POST /api/covers/download` · `GET /api/export` · `POST /api/import` ·
+`POST /api/import/file?name=books.csv` (the CSV file as the body).
 
 ## Theme
 
