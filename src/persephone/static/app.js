@@ -3016,13 +3016,14 @@ async function renderBackup() {
       </section>
       <section class="panel">
         <h2>${icon("upload")} Import</h2>
-        <p>Restore a Persephone export. Matching books are updated with the file's ratings, status and notes; new ones are added.</p>
+        <p>Restore a Persephone export (<strong>.json</strong>): matching books are updated with the file's ratings, status and notes, and new ones are added.</p>
+        <p>Or add books from Goodreads or a spreadsheet (<strong>.csv</strong>): books you already have keep your changes and only get their missing details.</p>
         <label class="drop" id="drop">
-          <input type="file" id="import-file" accept="application/json,.json" class="visually-hidden">
-          <strong>Choose a .json file</strong> or drop it here
+          <input type="file" id="import-file" accept=".json,.csv,application/json,text/csv" class="visually-hidden">
+          <strong>Choose a .json or .csv file</strong> or drop it here
         </label>
         <div class="import-result" aria-live="polite"></div>
-        <p class="hint">From a terminal: <span class="code">make import-data FILE=…</span>. To import Goodreads or CSV files, put them in <span class="code">info/</span> and run <span class="code">make import</span>.</p>
+        <p class="hint">On Goodreads, go to <em>My Books → Import and export → Export library</em>. In Excel or Google Sheets, save the sheet as CSV, with column names like title, author and ISBN in the first row.</p>
       </section>
       <section class="panel" id="covers-panel">
         <h2>${icon("download")} Covers</h2>
@@ -3041,7 +3042,10 @@ async function renderBackup() {
   });
   const drop = $("#drop", view);
   const input = $("#import-file", view);
-  input.addEventListener("change", () => input.files[0] && importFile(input.files[0]));
+  input.addEventListener("change", () => {
+    if (input.files[0]) importFile(input.files[0]);
+    input.value = ""; // so the same file can be chosen again after fixing it
+  });
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("is-over"); });
   drop.addEventListener("dragleave", () => drop.classList.remove("is-over"));
   drop.addEventListener("drop", (e) => {
@@ -3093,15 +3097,20 @@ async function downloadCovers() {
 async function importFile(file) {
   const result = $(".import-result", view);
   result.textContent = `Reading ${file.name}…`;
+  const isCsv = /\.csv$/i.test(file.name);
   let payload;
-  try {
-    payload = JSON.parse(await file.text());
-  } catch {
-    result.innerHTML = `<p class="form-error">${esc(file.name)} is not a valid JSON file.</p>`;
-    return;
+  if (!isCsv) {
+    try {
+      payload = JSON.parse(await file.text());
+    } catch {
+      result.innerHTML = `<p class="form-error">${esc(file.name)} is not a valid JSON or CSV file.</p>`;
+      return;
+    }
   }
   try {
-    const s = await api("/import", { method: "POST", body: payload });
+    const s = isCsv
+      ? await api("/import/file", { method: "POST", raw: file, query: { name: file.name } })
+      : await api("/import", { method: "POST", body: payload });
     result.innerHTML = `<p><strong>${s.created}</strong> added, <strong>${s.updated}</strong> updated, <strong>${s.unchanged}</strong> unchanged.</p>
       ${s.errors.length ? `<p>${plural(s.errors.length, "record")} could not be imported:</p><ul>${s.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}`;
     toast("Import finished");

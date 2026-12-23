@@ -104,6 +104,9 @@ Every command accepts `--db PATH` when run directly, e.g.
 
 ### Importing (`make import`)
 
+Goodreads exports and other CSV files can also be uploaded on the *Backup* page,
+with the same rules. The command line reads more formats, and many files at once.
+
 Put your files in `info/` (git-ignored, as it holds personal data):
 
 - **YAML library**: three files that refer to each other by id.
