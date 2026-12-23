@@ -116,6 +116,7 @@ def test_every_page_opens(server, page):
         "/shelves": "Shelves",
         "/budget": "Budget",
         "/stats": "Stats",
+        "/metrics": "Metrics",
         "/data": "Backup",
         "/help": "Help",
     }
@@ -136,7 +137,7 @@ def test_changing_pages_quickly(server, page):
     page.goto(server.url)
     page.click(".card-link")
     page.wait_for_selector("#view h1")
-    for section in ("authors", "stats", "budget", "shelves", "help", "data"):
+    for section in ("authors", "stats", "metrics", "budget", "shelves", "help", "data"):
         page.click(f"[data-nav={section}]")
     page.go_back()
     page.go_back()
@@ -201,3 +202,29 @@ def test_other_sites_cannot_stop_the_app(server, page):
     assert answer == "opaque"  # it was sent and answered, but the page can't see the answer
     assert '"POST /api/shutdown HTTP/1.1" 403' in server.log.read_text()
     assert server.api("/health") == {"status": "ok"}
+
+
+def test_metrics_calendar(server, page):
+    page.goto(f"{server.url}/#/metrics")
+    page.wait_for_selector(".empty")
+    book = server.api("/books", {"title": "Circe", "pages": 400, "copies": [{}]})
+    page.goto(f"{server.url}/#/book/{book['id']}")
+    page.wait_for_selector("#view h1")
+    page.evaluate(
+        """id => fetch(`/api/books/${id}`, {
+          method: "PATCH",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({pages_read: 120}),
+        })""",
+        book["id"],
+    )
+    page.click("[data-nav=metrics]")
+    today = page.locator(".calendar-days .day").last
+    today.hover()
+    assert "120 pages" in page.inner_text(".calendar-readout")
+    page.mouse.move(0, 0)
+    assert page.inner_text(".calendar-readout").startswith("Best day")
+    today.focus()
+    page.keyboard.press("ArrowUp")
+    assert "no pages" in page.inner_text(".calendar-readout")
+    assert "Circe" in page.inner_text(".reading-now")

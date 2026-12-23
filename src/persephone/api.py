@@ -28,6 +28,7 @@ from persephone import (
     budget,
     covers,
     importer,
+    metrics,
     openlibrary,
     photos,
     services,
@@ -57,6 +58,7 @@ from persephone.schemas import (
     CopyUpdate,
     CoverStatus,
     ImportSummary,
+    Metrics,
     NameCount,
     PublisherOut,
     QuoteCreate,
@@ -497,6 +499,12 @@ def list_owners(session: SessionDep) -> list[NameCount]:
 @router.get("/stats", response_model=Stats, tags=["facets"])
 def get_stats(session: SessionDep) -> Stats:
     return services.stats(session)
+
+
+@router.get("/metrics", response_model=Metrics, tags=["facets"])
+def get_metrics(session: SessionDep) -> Metrics:
+    """Reading patterns and progress, from the pages read each day and the finished books."""
+    return metrics.metrics(session)
 
 
 # ---------------------------------------------------------------- budget ---

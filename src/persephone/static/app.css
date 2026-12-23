@@ -1062,6 +1062,9 @@ fieldset {
   z-index: 2;
 }
 .vbar:hover .vbar-tip, .vbar:focus-visible .vbar-tip { opacity: 1; }
+/* Near the sides, tips open inwards: past the edge they would make the page scroll sideways. */
+.vbar:nth-child(-n+3) .vbar-tip { left: 0; transform: none; }
+.vbar:nth-last-child(-n+3) .vbar-tip { left: auto; right: 0; transform: none; }
 .chart-gap { height: 26px; }
 
 .hbars { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -1088,6 +1091,70 @@ fieldset {
 }
 .status-tile:hover { background: var(--surface-sunk); color: var(--ink); }
 .status-tile strong { font-family: var(--font-serif); font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- metrics -- */
+
+.metric-tiles { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+.tile-note { color: var(--ink-muted); font-size: 0.8rem; margin-top: 2px; }
+.panel-wide { grid-column: 1 / -1; }
+.stats-grid .panel .pace { margin-top: 4px; }
+.stats-grid .panel .table-note { margin: 10px 0 0; }
+
+.calendar-scroll { overflow-x: auto; padding: 3px; margin: -3px; }
+.calendar {
+  --gap: 3px;
+  display: grid;
+  grid-template-columns: auto repeat(53, minmax(11px, 1fr));
+  grid-template-rows: auto repeat(7, auto);
+  gap: var(--gap);
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+.calendar-month { grid-row: 1; width: 0; white-space: nowrap; }
+.calendar-weekday { grid-column: 1; align-self: center; line-height: 1; padding-right: 4px; }
+.calendar-days {
+  grid-area: 2 / 2 / -1 / -1;
+  display: grid;
+  grid-template: subgrid / subgrid;
+  grid-auto-flow: column;
+}
+.day {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: var(--surface-2);
+  forced-color-adjust: none;
+}
+.day[data-level="1"] { background: color-mix(in oklab, var(--bar) 45%, var(--surface)); }
+.day[data-level="2"] { background: color-mix(in oklab, var(--bar) 63%, var(--surface)); }
+.day[data-level="3"] { background: color-mix(in oklab, var(--bar) 81%, var(--surface)); }
+.day[data-level="4"] { background: var(--bar); }
+.calendar-days .day:hover, .calendar-days .day:focus-visible { outline: 2px solid var(--bar-hover); outline-offset: 0; }
+.calendar-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-top: 10px;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+.calendar-foot p { margin: 0; }
+.calendar-legend { display: flex; align-items: center; gap: 3px; color: var(--ink-muted); }
+.calendar-legend .day { width: 11px; }
+.calendar-legend .day:first-of-type { margin-left: 4px; }
+.calendar-legend .day:last-of-type { margin-right: 4px; }
+.calendar-table { margin-top: 10px; font-size: 0.9rem; }
+.calendar-table summary { cursor: pointer; color: var(--ink-soft); }
+.calendar-table-scroll { max-height: 260px; overflow-y: auto; margin-top: 8px; }
+
+.metrics-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.metrics-table th { text-align: left; color: var(--ink-muted); font-size: 0.8rem; font-weight: 600; }
+.metrics-table th, .metrics-table td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+.metrics-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+@media (min-width: 561px) { .metrics-table td:not(:first-child) { white-space: nowrap; } }
+@media (max-width: 560px) { .metrics-table th, .metrics-table td { padding-right: 4px; } }
+.metrics-table td a { overflow-wrap: break-word; }
+.calendar-table .metrics-table { max-width: 320px; }
 
 /* ------------------------------------------------------------------ help -- */
 
@@ -1694,16 +1761,16 @@ body.is-closed main { display: grid; place-items: center; }
 /* The top bar stays on one line as long as it can: first it tightens, then it
    drops the name next to the logo, and only on phone widths do the tabs get a
    row of their own. */
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .topbar-inner { gap: 10px; }
   .brand-name { font-size: 1.25rem; }
   .mainnav { gap: 2px; }
   .mainnav a { padding: 6px 9px; }
 }
-@media (max-width: 720px) {
+@media (max-width: 850px) {
   .brand-name { display: none; }
 }
-@media (max-width: 600px) {
+@media (max-width: 700px) {
   .topbar-inner { flex-wrap: wrap; gap: 8px 12px; }
   .brand-name { display: inline; }
   .mainnav { order: 3; flex-basis: 100%; overflow-x: auto; margin: 0 -6px; }

@@ -6,7 +6,8 @@ from sqlalchemy import select
 
 from persephone import userdata
 from persephone.db import open_database, session_scope
-from persephone.models import Book
+from persephone.metrics import metrics
+from persephone.models import Book, PageLog
 
 
 def test_export_format(client, add_book, session):
@@ -256,3 +257,69 @@ def test_details_fill_gaps_unless_overwriting(add_book, session):
     assert (ovid.origin, ovid.year_born) == ("Sulmo", -43)
     (penguin,) = services.list_publishers(session)
     assert (penguin.name, penguin.year_created, penguin.count) == ("Penguin", 1935, 0)
+
+
+def test_reading_days_round_trip(add_book, client, session, tmp_path):
+    book = add_book("Circe", pages=400, copies=[{}])
+    session.add_all(
+        [
+            PageLog(book_id=book["id"], day=dt.date(2026, 1, 3), pages=-5),
+            PageLog(book_id=book["id"], day=dt.date(2026, 1, 1), pages=40),
+        ]
+    )
+    session.commit()
+    client.patch(f"/api/books/{book['id']}", json={"pages_read": 60})
+    today = dt.date.today().isoformat()
+
+    payload = json.loads(json.dumps(client.get("/api/export").json()))
+    assert payload["books"][0]["page_log"] == [
+        {"day": "2026-01-01", "pages": 40},
+        {"day": "2026-01-03", "pages": -5},
+        {"day": today, "pages": 60},
+    ]
+    with session_scope(open_database(f"sqlite:///{tmp_path / 'other.db'}")) as fresh:
+        assert userdata.import_data(fresh, payload, default_owner="Me").errors == []
+        assert userdata.export_data(fresh)["books"] == payload["books"]
+        assert metrics(fresh) == metrics(session)
+        # Again: nothing is counted twice.
+        assert userdata.import_data(fresh, payload, default_owner="Me").unchanged == 1
+        assert userdata.export_data(fresh)["books"] == payload["books"]
+
+
+@pytest.mark.parametrize(("overwrite", "second"), [(True, 20), (False, 99)])
+def test_import_merges_reading_days(add_book, session, overwrite, second):
+    book = add_book("Circe", copies=[{}])
+    for day, pages in ((2, 99), (3, 30)):
+        session.add(PageLog(book_id=book["id"], day=dt.date(2026, 1, day), pages=pages))
+    session.commit()
+    log = [{"day": "2026-01-01", "pages": 10}, {"day": "2026-01-02", "pages": 20}]
+    summary = userdata.import_data(
+        session,
+        [{"title": "Circe", "copies": [{}], "page_log": log}],
+        default_owner="Me",
+        overwrite_personal=overwrite,
+    )
+    assert summary.updated == 1
+    (record,) = userdata.export_data(session)["books"]
+    assert [(e["day"][-1], e["pages"]) for e in record["page_log"]] == [
+        ("1", 10),
+        ("2", second),
+        ("3", 30),
+    ]
+
+
+def test_backups_without_reading_days_keep_the_stored_ones(add_book, session):
+    book = add_book("Circe", copies=[{}])
+    session.add(PageLog(book_id=book["id"], day=dt.date(2026, 1, 1), pages=10))
+    session.commit()
+    payload = userdata.export_data(session)
+    del payload["books"][0]["page_log"]  # from an older version
+    assert userdata.import_data(session, payload, default_owner="Me").unchanged == 1
+    assert len(userdata.export_data(session)["books"][0]["page_log"]) == 1
+
+
+def test_deleting_a_book_deletes_its_reading_days(add_book, client, session):
+    book = add_book("Circe", pages=400, copies=[{}])
+    client.patch(f"/api/books/{book['id']}", json={"pages_read": 60})
+    assert client.delete(f"/api/books/{book['id']}").status_code < 300
+    assert session.scalars(select(PageLog)).all() == []

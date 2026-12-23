@@ -35,6 +35,7 @@ from persephone.schemas import (
     Format,
     MonthCount,
     NameCount,
+    PageLogEntry,
     PublisherDetails,
     PublisherOut,
     QuoteCreate,
@@ -227,6 +228,26 @@ def log_pages(session: Session, book: Book, before: int) -> None:
         entry.pages += delta
 
 
+def merge_page_log(book: Book, entries: Iterable[PageLogEntry], *, overwrite: bool) -> bool:
+    """Add the days a backup knows about; return whether anything changed.
+
+    A day is replaced, never added up, so importing a file twice counts it once.
+    Days stored on both sides only change when ``overwrite`` is set.
+    """
+    changed = False
+    stored = {log.day: log for log in book.page_logs}
+    for entry in entries:
+        log = stored.get(entry.day)
+        if log is None:
+            stored[entry.day] = log = PageLog(day=entry.day, pages=entry.pages)
+            book.page_logs.append(log)
+            changed = True
+        elif overwrite and log.pages != entry.pages:
+            log.pages = entry.pages
+            changed = True
+    return changed
+
+
 def create_book(
     session: Session, data: BookCreate, default_owner: str, *, strict: bool = True
 ) -> Book:
@@ -243,6 +264,7 @@ def create_book(
     set_tags(session, book, data.tags)
     book.copies = [_new_copy(copy, default_owner) for copy in data.copies]
     book.quotes = [Quote(**quote.model_dump()) for quote in data.quotes]
+    merge_page_log(book, data.page_log, overwrite=True)
     sync_ownership(book)
     sync_progress(book, progress_changed=data.pages_read is not None)
     session.flush()
@@ -805,6 +827,9 @@ def merge_book(
             known_quotes.add(key)
             book.quotes.append(Quote(**quote.model_dump()))
             changed = True
+
+    if merge_page_log(book, data.page_log, overwrite=overwrite_personal):
+        changed = True
 
     have = Counter(copy_key(c.owner, c.format, c.location) for c in book.copies)
     for copy in data.copies:

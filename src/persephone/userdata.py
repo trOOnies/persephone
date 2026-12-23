@@ -1,8 +1,8 @@
 """Back up and restore your library as a JSON file.
 
 The export holds everything Persephone knows about each book (catalog details,
-status, rating, favorite, review, tags, copies and quotes), so it can rebuild a library
-from scratch or be merged into an existing one.
+status, rating, favorite, review, tags, copies, quotes and the pages read each
+day), so it can rebuild a library from scratch or be merged into an existing one.
 
     python -m persephone.userdata export [--owner NAME] [--output FILE]
     python -m persephone.userdata import FILE
@@ -88,6 +88,9 @@ def book_record(book: Book, owner: str | None = None) -> dict[str, Any]:
         if owner is None or copy["owner"].casefold() == owner.casefold()
     ]
     record["quotes"] = [{key: getattr(quote, key) for key in _QUOTE_KEYS} for quote in book.quotes]
+    record["page_log"] = [
+        {"day": log.day.isoformat(), "pages": log.pages} for log in book.page_logs
+    ]
     return record
 
 
@@ -95,7 +98,9 @@ def export_data(session: Session, owner: str | None = None) -> dict[str, Any]:
     owner = owner.strip() if owner and owner.strip() else None
     books = session.scalars(
         select(Book)
-        .options(*services.book_load_options(), selectinload(Book.quotes))
+        .options(
+            *services.book_load_options(), selectinload(Book.quotes), selectinload(Book.page_logs)
+        )
         .order_by(Book.id)
     ).unique()
     return {
@@ -178,7 +183,8 @@ def import_data(
 
     Existing books (same ISBN, or same title and author) get their personal data
     replaced by the file's, missing details filled in, tags added and missing
-    copies created. Unknown books are created.
+    copies created. The file's reading days replace the same days, and the other
+    days are kept. Unknown books are created.
     """
     summary = ImportSummary()
     for index, record in enumerate(_records(payload), start=1):

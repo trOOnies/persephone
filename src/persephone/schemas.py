@@ -160,6 +160,13 @@ class QuoteCreate(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+class PageLogEntry(BaseModel):
+    """Pages read of a book on one day. Negative for a day of corrections."""
+
+    day: dt.date
+    pages: int = Field(ge=-100_000, le=100_000)
+
+
 class QuoteUpdate(BaseModel):
     text: str | None = Field(default=None, min_length=1, max_length=10_000)
     page: int | None = Field(default=None, ge=1, le=100_000)
@@ -260,6 +267,9 @@ class BookCreate(_BookFields):
     wanted: bool = Field(default=False, description="Ignored when the book has copies")
     copies: list[CopyCreate] = Field(default_factory=list)
     quotes: list[QuoteCreate] = Field(default_factory=list)
+    page_log: list[PageLogEntry] = Field(
+        default_factory=list, description="Pages read each day, from a backup"
+    )
 
     @field_validator("title", mode="before")
     @classmethod
@@ -518,6 +528,67 @@ class Stats(BaseModel):
     lent_out: int
     top_authors: list[NameCount]
     top_tags: list[NameCount]
+
+
+class DayPages(BaseModel):
+    day: dt.date
+    pages: int
+
+
+class WeekPages(BaseModel):
+    start: dt.date = Field(description="The Monday it starts on")
+    pages: int
+
+
+class WeekdayPages(BaseModel):
+    weekday: int = Field(description="0 is Monday")
+    average: float
+
+
+class MonthFinished(BaseModel):
+    month: str = Field(description="YYYY-MM")
+    count: int
+
+
+class BookPace(ReadingProgress):
+    last_read_on: dt.date | None
+    pages_per_day: float | None = Field(
+        description="Over the last 30 days; null until there is progress on two days"
+    )
+    days_left: int | None = Field(description="Days to the last page at that pace")
+
+
+class FinishedBook(BaseModel):
+    id: int
+    title: str
+    authors: list[str]
+    pages: int | None
+    finished_on: dt.date
+    days: int | None = Field(description="From start to finish, both included")
+    pages_per_day: float | None
+
+
+class Metrics(BaseModel):
+    """Reading patterns. Days without pages are left out of ``calendar``."""
+
+    today: dt.date
+    tracked_since: dt.date | None = Field(description="First day with pages read")
+    current_streak: int = Field(description="Reading days in a row, up to today or yesterday")
+    longest_streak: int
+    reading_days: int = Field(description="Days with pages read, of the last 30")
+    pages: int = Field(description="Pages read in the last 30 days")
+    pages_before: int | None = Field(
+        description="Pages read in the 30 days before those; null if not tracked yet"
+    )
+    calendar_start: dt.date = Field(description="A Monday, 52 weeks before this week's")
+    calendar: list[DayPages]
+    weeks: list[WeekPages] = Field(description="The last 12 weeks, oldest first")
+    weekdays: list[WeekdayPages] = Field(description="Average pages, over the last 12 weeks")
+    reading: list[BookPace]
+    finished_this_year: int
+    finished_per_month: list[MonthFinished] = Field(description="The last 12 months")
+    median_days_to_finish: float | None
+    recently_finished: list[FinishedBook]
 
 
 class CoverStatus(BaseModel):

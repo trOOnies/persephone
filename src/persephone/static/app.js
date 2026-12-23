@@ -88,10 +88,11 @@ function hashString(text) {
   return h;
 }
 
-function today() {
-  const d = new Date();
+function isoDay(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+
+const today = () => isoDay(new Date());
 
 function formatDate(iso) {
   if (!iso) return "";
@@ -449,6 +450,8 @@ async function route() {
       await renderBudget();
     } else if (section === "stats") {
       await renderStats();
+    } else if (section === "metrics") {
+      await renderMetrics();
     } else if (section === "data") {
       await renderBackup();
     } else if (section === "help") {
@@ -2759,7 +2762,7 @@ async function renderStats() {
     </div>`;
 }
 
-function readingNowHtml(book) {
+function readingNowHtml(book, note = "") {
   const read = book.pages_read || 0;
   const pct = book.pages ? Math.min(100, Math.round((read / book.pages) * 100)) : null;
   return `
@@ -2773,6 +2776,7 @@ function readingNowHtml(book) {
               aria-valuenow="${read}" aria-valuetext="${esc(`${read} of ${book.pages} pages`)}"><span class="progress-fill" style="width:${pct}%"></span></span>
             <span class="hbar-value">${pct}%</span>
           </div>`}
+      ${note ? `<div class="chart-note pace">${esc(note)}</div>` : ""}
     </li>`;
 }
 
@@ -2800,6 +2804,205 @@ function hbarsHtml(items, hrefFor = null) {
       <span class="hbar-track"><span class="hbar-fill" style="display:block;width:${(i.count / max) * 100}%"></span></span>
       <span class="hbar-value">${i.count}</span>
     </li>`).join("")}</ul>`;
+}
+
+// ----------------------------------------------------------------- metrics --
+
+const localDay = (iso) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d);
+};
+
+const weekdayName = (n, style) => new Date(2024, 0, 1 + n).toLocaleDateString(undefined, { weekday: style }); // a Monday
+
+async function renderMetrics() {
+  setNav("metrics");
+  setTitle("Metrics");
+  view.dataset.view = "metrics";
+  view.innerHTML = '<p class="loading">Turning the pages…</p>';
+  const m = await api("/metrics");
+  const head = `<div class="page-head"><div><h1>Metrics</h1><p class="lede">When, how much and how steadily you read.</p><span class="ornament" aria-hidden="true"></span></div></div>`;
+  const tracked = Boolean(m.tracked_since);
+  const everFinished = m.recently_finished.length > 0;
+  if (!tracked && !everFinished && !m.reading.length) {
+    view.innerHTML = `${head}
+      <div class="empty"><h2>No reading to measure yet</h2><p>Open a book you own and save the pages you have read. Your habits and progress show up here.</p>
+      <a class="btn btn-primary" href="#/">Go to the library</a></div>`;
+    return;
+  }
+
+  const change = m.pages_before === null ? null : m.pages - m.pages_before;
+  const tiles = [
+    ["Current streak", tracked ? plural(m.current_streak, "day") : "–", tracked ? `Longest: ${plural(m.longest_streak, "day")}` : "", "accent"],
+    ["Reading days", tracked ? m.reading_days : "–", "Of the last 30", ""],
+    ["Pages read", tracked ? m.pages.toLocaleString() : "–",
+      `In the last 30 days${change === null ? "" : change === 0 ? ", same as the 30 before" : `, ${Math.abs(change).toLocaleString()} ${change > 0 ? "more" : "fewer"} than the 30 before`}`, ""],
+    ["Pages per reading day", m.reading_days ? Math.round(m.pages / m.reading_days).toLocaleString() : "–", "In the last 30 days", ""],
+    ["Finished this year", m.finished_this_year, "", "gold"],
+    ["Usual time per book", m.median_days_to_finish === null ? "–" : plural(Math.round(m.median_days_to_finish), "day"),
+      m.median_days_to_finish === null ? "Needs start and finish dates" : "Median, start to finish", "gold"],
+  ];
+
+  const weekBars = m.weeks.map((w, i) => {
+    const start = localDay(w.start);
+    return {
+      label: i % 2 ? start.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "",
+      tip: `Week of ${start.toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${plural(w.pages, "page")}`,
+      value: w.pages,
+    };
+  });
+  const dayBars = m.weekdays.map((d) => ({
+    label: weekdayName(d.weekday, "short"),
+    tip: `${weekdayName(d.weekday, "long")}: ${plural(Math.round(d.average), "page")}`,
+    value: d.average,
+  }));
+  const topDay = m.weekdays.reduce((best, d) => (d.average > best.average ? d : best));
+  const monthBars = m.finished_per_month.map(({ month, count }) => {
+    const date = localDay(`${month}-01`);
+    return {
+      label: date.toLocaleDateString(undefined, { month: "short" }),
+      tip: `${date.toLocaleDateString(undefined, { month: "long", year: "numeric" })}: ${plural(count, "book")}`,
+      value: count,
+    };
+  });
+  const finishedLately = monthBars.reduce((sum, b) => sum + b.value, 0);
+  const noPages = '<p class="chart-note">Save the pages you have read on a book\'s page, day by day, and this fills in.</p>';
+
+  view.innerHTML = `${head}
+    <div class="tiles metric-tiles">
+      ${tiles.map(([label, value, note, tone]) => `<div class="tile ${tone}"><div class="tile-label">${esc(label)}</div><div class="tile-value">${esc(value)}</div>${note ? `<div class="tile-note">${esc(note)}</div>` : ""}</div>`).join("")}
+    </div>
+    <div class="stats-grid">
+      <section class="panel panel-wide">
+        <h2>Reading calendar</h2>
+        ${m.calendar.length ? calendarHtml(m) : noPages}
+      </section>
+      <section class="panel panel-wide">
+        <h2>Books in progress</h2>
+        ${m.reading.length ? `<ul class="reading-now">${m.reading.map((book) => readingNowHtml(book, paceText(book, m.today))).join("")}</ul>` : '<p class="chart-note">No book is marked “Reading” right now.</p>'}
+      </section>
+      <section class="panel">
+        <h2>Pages per week</h2>
+        ${weekBars.some((b) => b.value)
+          ? `<p class="chart-note">The last 12 weeks. This week so far: ${plural(m.weeks.at(-1).pages, "page")}.</p>${vbarsHtml(weekBars, "Pages read per week")}`
+          : tracked ? '<p class="chart-note">No pages saved in the last 12 weeks.</p>' : noPages}
+      </section>
+      <section class="panel">
+        <h2>Days of the week</h2>
+        ${topDay.average
+          ? `<p class="chart-note">Average pages over the last 12 weeks. Your best day is ${esc(weekdayName(topDay.weekday, "long"))}, with ${Math.round(topDay.average).toLocaleString()}.</p>${vbarsHtml(dayBars, "Average pages by day of the week")}`
+          : tracked ? '<p class="chart-note">No pages saved in the last 12 weeks.</p>' : noPages}
+      </section>
+      <section class="panel">
+        <h2>Books finished per month</h2>
+        ${finishedLately
+          ? `<p class="chart-note">${plural(finishedLately, "book")} in the last 12 months.</p>${vbarsHtml(monthBars, "Books finished per month")}`
+          : '<p class="chart-note">No books with a “Finished” date in the last 12 months.</p>'}
+      </section>
+      <section class="panel panel-wide">
+        <h2>Recently finished</h2>
+        ${everFinished ? finishedHtml(m.recently_finished) : '<p class="chart-note">Books show up here once they have a “Finished” date.</p>'}
+      </section>
+    </div>`;
+  if (m.calendar.length) bindCalendar();
+}
+
+function paceText(book, now) {
+  if (!book.last_read_on) return "No reading days recorded yet.";
+  const last = `Last read ${book.last_read_on === now ? "today" : formatDate(book.last_read_on)}`;
+  if (book.pages_per_day === null) return `${last}.`;
+  const pace = book.pages_per_day < 1 ? "Less than a page a day" : `${plural(Math.round(book.pages_per_day), "page")} a day`;
+  return [pace, book.days_left && `about ${plural(book.days_left, "day")} left`, last.replace("Last", "last")]
+    .filter(Boolean).join(" · ");
+}
+
+// A year of days, one column per week. Darker is more pages, up to a very good day:
+// one marathon must not wash out all the others.
+function calendarHtml(m) {
+  const pages = new Map(m.calendar.map((d) => [d.day, d.pages]));
+  const sorted = [...pages.values()].sort((a, b) => a - b);
+  const top = sorted[Math.floor((sorted.length - 1) * 0.9)];
+  const best = m.calendar.reduce((a, b) => (b.pages > a.pages ? b : a));
+  const cells = [];
+  const months = [];
+  const date = localDay(m.calendar_start);
+  for (let i = 0; isoDay(date) <= m.today; i++, date.setDate(date.getDate() + 1)) {
+    const n = pages.get(isoDay(date)) || 0;
+    if (date.getDate() === 1 || i === 0) {
+      const column = Math.floor(i / 7) + 1;
+      if (months.length && column - months.at(-1).column < 3) months.pop(); // no room for both names
+      months.push({ column, name: date.toLocaleDateString(undefined, { month: "short" }) });
+    }
+    const label = `${date.toLocaleDateString(undefined, { weekday: "short", year: "numeric", month: "short", day: "numeric" })}: ${n ? plural(n, "page") : "no pages"}`;
+    cells.push(`<span class="day" role="img" tabindex="-1" data-level="${n && Math.min(4, Math.ceil((n / top) * 4))}" aria-label="${esc(label)}"></span>`);
+  }
+  return `
+    <div class="calendar-scroll">
+      <div class="calendar">
+        ${months.map((x) => `<span class="calendar-month" style="grid-column:${x.column + 1}" aria-hidden="true">${esc(x.name)}</span>`).join("")}
+        ${[0, 2, 4].map((n) => `<span class="calendar-weekday" style="grid-row:${n + 2}" aria-hidden="true">${esc(weekdayName(n, "short"))}</span>`).join("")}
+        <div class="calendar-days" role="group" aria-label="Pages read each day of the last year. Use the arrow keys to move between days.">${cells.join("")}</div>
+      </div>
+    </div>
+    <div class="calendar-foot">
+      <p class="calendar-readout">Best day: ${esc(formatDate(best.day))}, ${plural(best.pages, "page")}</p>
+      <p class="calendar-legend" aria-hidden="true">Fewer pages ${[0, 1, 2, 3, 4].map((n) => `<span class="day" data-level="${n}"></span>`).join("")} More</p>
+    </div>
+    <details class="calendar-table">
+      <summary>Show as a table</summary>
+      <div class="calendar-table-scroll" tabindex="0" role="region" aria-label="Reading days">
+        <table class="metrics-table">
+          <thead><tr><th scope="col">Day</th><th scope="col" class="num">Pages</th></tr></thead>
+          <tbody>${m.calendar.toReversed().map((d) => `<tr><td>${esc(formatDate(d.day))}</td><td class="num">${d.pages.toLocaleString()}</td></tr>`).join("")}</tbody>
+        </table>
+      </div>
+    </details>`;
+}
+
+// The day under the pointer, or focused, is spelled out below the calendar.
+function bindCalendar() {
+  const scroll = $(".calendar-scroll", view);
+  const grid = $(".calendar-days", view);
+  const readout = $(".calendar-readout", view);
+  const days = $$(".day", grid);
+  const summary = readout.textContent;
+  scroll.scrollLeft = scroll.scrollWidth; // the latest weeks, when they don't all fit
+  days.at(-1).tabIndex = 0; // one tab stop, then the arrow keys
+  const show = (event) => {
+    const day = event.target.closest(".day");
+    if (day) readout.textContent = day.getAttribute("aria-label");
+  };
+  const reset = () => { readout.textContent = summary; };
+  grid.addEventListener("pointerover", show);
+  grid.addEventListener("pointerleave", reset);
+  grid.addEventListener("focusin", (event) => {
+    for (const day of days) day.tabIndex = day === event.target ? 0 : -1;
+    show(event);
+  });
+  grid.addEventListener("focusout", reset);
+  grid.addEventListener("keydown", (event) => {
+    const step = { ArrowUp: -1, ArrowDown: 1, ArrowLeft: -7, ArrowRight: 7 }[event.key];
+    const to = event.key === "Home" ? 0 : event.key === "End" ? days.length - 1 : step && days.indexOf(event.target) + step;
+    if (to === undefined) return;
+    event.preventDefault();
+    days[to]?.focus();
+  });
+}
+
+function finishedHtml(books) {
+  return `
+    <table class="metrics-table">
+      <thead><tr><th scope="col">Book</th><th scope="col">Finished</th><th scope="col" class="num">Days</th><th scope="col" class="num">Pages a day</th></tr></thead>
+      <tbody>${books.map((b) => `
+        <tr>
+          <td><a href="#/book/${b.id}">${esc(b.title)}</a></td>
+          <td>${esc(formatDate(b.finished_on))}</td>
+          <td class="num">${b.days ?? "–"}</td>
+          <td class="num">${b.pages_per_day === null ? "–" : Math.round(b.pages_per_day).toLocaleString()}</td>
+        </tr>`).join("")}
+      </tbody>
+    </table>
+    ${books.some((b) => b.days === null) ? '<p class="chart-note table-note">Add a “Started” date to a book to see how long it took.</p>' : ""}`;
 }
 
 // -------------------------------------------------------------------- help --
@@ -2831,6 +3034,7 @@ function renderHelp() {
         <a href="#help-authors">✍️ Authors</a>
         <a href="#help-budget">💰 Budget</a>
         <a href="#help-stats">📊 Stats</a>
+        <a href="#help-metrics">📈 Metrics</a>
         <a href="#help-backup">💾 Backups</a>
         <a href="#help-tips">✨ Handy tricks</a>
       </nav>
@@ -2962,6 +3166,19 @@ function renderHelp() {
           you are, how you rate them, your top authors and tags, and who owns what.</p>
       </section>
 
+      <section class="help-section panel" id="help-metrics">
+        <h2>📈 Metrics</h2>
+        <p>The <strong>Metrics</strong> tab is about your <mark>reading habits</mark>: a calendar of the days you read,
+          your streak, your pages per week, the days of the week you read most, and how long each book takes you.</p>
+        <ul class="help-list">
+          <li>📖 It learns from the <strong>pages you save</strong> on each book's page, so save them <mark>on the day you read</mark>.</li>
+          <li>⏳ After saving progress on two different days, a book you're reading also shows your pace and <mark>about how many days are left</mark>.</li>
+          <li>📅 Give your books a <strong>Started</strong> and a <strong>Finished</strong> date to see how long they took.</li>
+          <li>🗂️ Marking a book you read long ago as Read doesn't count as reading today, as long as you <strong>set or clear its Finished date</strong>.</li>
+        </ul>
+        <p class="help-callout tip">💾 Your reading days are <strong>part of your backups</strong>, so your calendar and streaks come back when you restore one.</p>
+      </section>
+
       <section class="help-section panel" id="help-backup">
         <h2>💾 Backups: keep your library safe</h2>
         <ul class="help-list">
@@ -3005,7 +3222,7 @@ async function renderBackup() {
     <div class="backup-grid">
       <section class="panel">
         <h2>${icon("download")} Export</h2>
-        <p>Download everything as a JSON file: books, ratings, favorites, notes, tags and copies.</p>
+        <p>Download everything as a JSON file: books, ratings, favorites, notes, tags, copies and reading days.</p>
         <div class="field">
           <label for="export-owner">Copies to include</label>
           <select id="export-owner">
@@ -3018,7 +3235,7 @@ async function renderBackup() {
       </section>
       <section class="panel">
         <h2>${icon("upload")} Import</h2>
-        <p>Restore a Persephone export (<strong>.json</strong>): matching books are updated with the file's ratings, status and notes, and new ones are added.</p>
+        <p>Restore a Persephone export (<strong>.json</strong>): matching books are updated with the file's ratings, status, notes and reading days, and new ones are added.</p>
         <p>Or add books from Goodreads or a spreadsheet (<strong>.csv</strong>): books you already have keep your changes and only get their missing details.</p>
         <label class="drop" id="drop">
           <input type="file" id="import-file" accept=".json,.csv,application/json,text/csv" class="visually-hidden">

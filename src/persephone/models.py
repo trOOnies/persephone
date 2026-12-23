@@ -183,6 +183,9 @@ class Book(Base):
         cascade="all, delete-orphan",
         order_by="(Quote.page, Quote.id)",
     )
+    page_logs: Mapped[list[PageLog]] = relationship(
+        cascade="all, delete-orphan", order_by="PageLog.day"
+    )
 
     @property
     def local_cover(self) -> str | None:
@@ -293,7 +296,7 @@ class Shelf(Base):
 class PageLog(Base):
     """Pages read on a day: the change of a book's progress, summed per book and day.
 
-    Feeds the pages-per-month chart in Stats. Corrections can be negative.
+    Feeds the Metrics tab and the pages-per-month chart in Stats. Corrections can be negative.
     """
 
     __tablename__ = "page_logs"

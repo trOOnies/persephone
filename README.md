@@ -110,6 +110,12 @@ are at <http://127.0.0.1:8000/docs>.
 - **Stats** (status counts, rating distribution, books
   finished per year, pages read in total and per month (from progress updates),
   books being read with their progress, top authors and tags, copies per owner and format).
+- **Metrics** tab, about reading habits: a calendar of the last year, the current and
+  longest streaks, pages per week and by day of the week, the pace of each book
+  being read with an estimate of the days left, books finished per month and how
+  long the latest ones took. It is built from the progress saved each day, which is
+  kept in backups. A whole book marked read long after its finish
+  date does not count as reading on the day it was typed.
 - **ISBN lookup** on [Open Library](https://openlibrary.org) to fill in the
   add-book form, plus Open Library covers for books that have an ISBN.
   Turn both off with `PERSEPHONE_OPENLIBRARY=0`.
@@ -215,14 +221,15 @@ you made in the app are kept. Copies are created for `--owner` (default:
 ### Backups (`make export-data` / `make import-data`)
 
 The export is a complete JSON snapshot: book details, status, rating, favorite,
-dates, review, tags and copies, plus author and publisher details. With `OWNER=name` only that person's copies are
+dates, review, tags, copies, quotes and the pages read each day, plus author and publisher details. With `OWNER=name` only that person's copies are
 included (all books are still exported) and the file is labelled with their
 name, which is useful for handing over "your" part of a shared library.
 
 Restoring merges into the current library. Matching books take the file's
 personal data (status, rating, favorite, dates, review), have missing details
 filled in, gain the file's tags and get any missing copies. Unknown books are
-created. Backups can also be downloaded and restored from the *Backup* page.
+created. The pages read on a day are replaced by the file's, never added up, and
+days that are not in the file are kept. Backups can also be downloaded and restored from the *Backup* page.
 The export keeps each book's cover link but not the image files: copy
 `local/covers/` along with it, or run `make covers` after restoring.
 
@@ -251,6 +258,7 @@ src/persephone/
   api.py          JSON API under /api
   services.py     business logic shared by the API and the CLIs
   budget.py       Budget tab: carts, prices and their effect on ownership
+  metrics.py      Metrics tab: streaks, reading days, pace and finished books
   covers.py       local copies of the book covers
   photos.py       square author photos (upload checks)
   models.py       SQLAlchemy models (Book, Author, Publisher, Tag, Copy, Cart)
@@ -272,7 +280,7 @@ min_rating`, `sort`, `order`, `limit`, `offset`) ·
 `PATCH/DELETE /api/copies/{id}` · `GET/PATCH /api/authors/{id}` ·
 `PUT/DELETE /api/authors/{id}/photo` (the image as the body) ·
 `GET /api/authors | /api/publishers | /api/tags |
-/api/owners | /api/stats | /api/config` (authors and publishers include their details) · `GET /api/lookup/isbn/{isbn}` ·
+/api/owners | /api/stats | /api/metrics | /api/config` (authors and publishers include their details) · `GET /api/lookup/isbn/{isbn}` ·
 `GET /api/carts | /api/carts/active | /api/carts/{id}` · `POST /api/carts/active/items` ·
 `PATCH/DELETE /api/carts/{id}` · `POST /api/carts/{id}/save | buy | edit` ·
 `PATCH/DELETE /api/cart-items/{id}` ·
