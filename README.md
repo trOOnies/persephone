@@ -13,6 +13,10 @@ copy), what you have read, your ratings, favorites and notes.
 
 ## Quick start
 
+You need Git and Python 3.10 or newer. Everything runs on your own computer.
+
+### Linux (and WSL)
+
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 make install     # pip install -e ".[dev]"
@@ -20,7 +24,42 @@ make seed        # optional: a dozen demo books
 make serve       # http://127.0.0.1:8000
 ```
 
-The library lives in `local/persephone.db` (git-ignored). Interactive API docs
+### Windows
+
+No WSL, Docker or `make` needed. Open **PowerShell** and install Git and Python
+(skip this if you have them):
+
+```powershell
+winget install Git.Git Python.Python.3.13
+```
+
+Close PowerShell, open it again (it starts in your user folder, a good place for
+this; avoid *Documents* if OneDrive syncs it) and set up Persephone:
+
+```powershell
+git clone https://github.com/trOOnies/persephone.git
+cd persephone
+py -m venv .venv
+.venv\Scripts\pip install -e .
+.venv\Scripts\persephone
+```
+
+Then open <http://127.0.0.1:8000> in your browser. Leave the PowerShell window
+open while you use it; the door button in the app (*Save and Exit*) stops it.
+
+- **Next time**, only this is needed: `cd persephone`, then `.venv\Scripts\persephone`.
+- **To update**, stop it and run `git pull`, then `.venv\Scripts\pip install -e .`.
+- **If it says the address is already in use**, Persephone is probably still
+  running: just open the link. If another program uses that port, start it with
+  `.venv\Scripts\persephone --port 8001` and open that port instead.
+
+### Your library
+
+It lives in the `local/` folder inside `persephone/`: updates don't touch it, but
+**deleting the folder deletes your library**. Download a backup from the *Backup*
+page now and then.
+
+The database is `local/persephone.db` (git-ignored). Interactive API docs
 are at <http://127.0.0.1:8000/docs>.
 
 ## Features
