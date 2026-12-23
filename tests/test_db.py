@@ -1,8 +1,10 @@
 import sqlite3
 
+import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.schema import CreateTable
 
+from persephone import db as db_module
 from persephone.config import sqlite_url
 from persephone.db import Base, open_database, session_scope
 from persephone.models import Book
@@ -53,3 +55,29 @@ def test_old_databases_are_upgraded_keeping_their_rows(tmp_path):
         session.add(Book(title="Unread"))
     with session_scope(sessions) as session:
         assert session.get(Book, 2).status is None
+
+
+def test_failed_upgrades_leave_the_library_as_it_was(tmp_path, monkeypatch):
+    path = tmp_path / "old.db"
+    make_old_database(path)
+
+    def fail(index):
+        raise RuntimeError("power cut")
+
+    # Indexes come last: by then the old table is gone and the new one took its place.
+    with monkeypatch.context() as patch:
+        patch.setattr(db_module, "CreateIndex", fail)
+        with pytest.raises(RuntimeError, match="power cut"):
+            open_database(sqlite_url(path))
+
+    assert status_is_required(path)  # still the old table
+    db = sqlite3.connect(path)
+    assert db.execute("SELECT id, title, status FROM books").fetchall() == [(1, "Dune", "read")]
+    assert db.execute("SELECT book_id, owner FROM copies").fetchall() == [(1, "Me")]
+    assert not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'books_new'").fetchall()
+    db.close()
+
+    sessions = open_database(sqlite_url(path))  # and the next start can try again
+    assert not status_is_required(path)
+    with session_scope(sessions) as session:
+        assert len(session.get(Book, 1).copies) == 1
