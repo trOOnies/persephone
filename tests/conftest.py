@@ -19,6 +19,7 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.delenv("PERSEPHONE_DATABASE_URL", raising=False)
     monkeypatch.delenv("PERSEPHONE_OWNER", raising=False)
     monkeypatch.delenv("PERSEPHONE_OPENLIBRARY", raising=False)
+    monkeypatch.setenv("PERSEPHONE_HOSTS", "")  # set, so that changes by web.main are undone
 
 
 @pytest.fixture
@@ -45,7 +46,7 @@ def _no_network(url: str) -> Any:  # pragma: no cover - only hit when a test for
 
 @pytest.fixture
 def client(app) -> Iterator[TestClient]:
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url="http://127.0.0.1") as test_client:
         yield test_client
 
 

@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -180,7 +182,7 @@ def test_isbn_lookup_rejects_bad_isbn(client):
 
 def test_isbn_lookup_can_be_disabled(db_path):
     settings = Settings(database_url=f"sqlite:///{db_path}", default_owner="Me", openlibrary=False)
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), base_url="http://127.0.0.1") as client:
         assert client.get("/api/lookup/isbn/9780441172719").status_code == 403
         assert client.get("/api/config").json()["openlibrary"] is False
 
@@ -270,6 +272,14 @@ def test_other_sites_cannot_change_anything(app, client, add_book, site):
 def test_the_app_itself_can_change_things(client, site):
     response = client.post("/api/books", json={"title": "A"}, headers={"Sec-Fetch-Site": site})
     assert response.status_code == 201
+
+
+def test_only_local_host_names_are_answered(settings, client):
+    assert client.get("/api/health", headers={"Host": "localhost:8000"}).status_code == 200
+    assert client.get("/api/health", headers={"Host": "evil.example"}).status_code == 400
+    anywhere = create_app(replace(settings, allowed_hosts=("*",)))
+    with TestClient(anywhere, base_url="http://my-server") as open_client:
+        assert open_client.get("/api/health").status_code == 200
 
 
 def test_scripts_are_served_as_javascript(client):

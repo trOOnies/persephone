@@ -117,6 +117,7 @@ def test_web_main_without_reload_can_be_stopped_cleanly(monkeypatch):
     server = FakeServer.last
     assert server.should_exit is True
     assert (server.config.host, server.config.port) == ("127.0.0.1", 9001)
+    assert config.get_settings().allowed_hosts == config.LOCAL_HOSTS
 
     monkeypatch.setattr(FakeServer, "interrupted", True)
     web.main([])  # Ctrl+C is not an error
@@ -125,6 +126,18 @@ def test_web_main_without_reload_can_be_stopped_cleanly(monkeypatch):
     monkeypatch.setattr(FakeServer, "starts", False)
     with pytest.raises(SystemExit):
         web.main([])
+
+
+def test_web_main_opened_to_the_network_answers_to_any_name(monkeypatch):
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "Server", FakeServer)
+    web.main(["--host", "0.0.0.0"])
+    assert config.get_settings().allowed_hosts == ("*",)
+
+    monkeypatch.setenv("PERSEPHONE_HOSTS", "books.lan, 192.168.1.5")
+    web.main(["--host", "0.0.0.0"])
+    assert config.get_settings().allowed_hosts == ("books.lan", "192.168.1.5")
 
 
 # ------------------------------------------------------------ open library --

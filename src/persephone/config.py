@@ -14,6 +14,9 @@
     SQLite file (``local/photos``).
 ``PERSEPHONE_CURRENCY``
     Symbol shown next to prices in the Budget tab. Defaults to ``$``.
+``PERSEPHONE_HOSTS``
+    Host names the app answers to, separated by commas (``*`` for any). Defaults
+    to this computer only, or to any when it is run with another ``--host``.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from sqlalchemy.engine import make_url
 DEFAULT_DB_PATH = Path("local") / "persephone.db"
 DEFAULT_OWNER = "Me"
 DEFAULT_CURRENCY = "$"
+LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
 _FALSY = {"0", "false", "no", "off", ""}
 
@@ -38,6 +42,7 @@ class Settings:
     openlibrary: bool
     currency: str = DEFAULT_CURRENCY
     covers: str | None = None
+    allowed_hosts: tuple[str, ...] = LOCAL_HOSTS
 
     @property
     def covers_dir(self) -> Path:
@@ -70,10 +75,12 @@ def get_settings() -> Settings:
     openlibrary = os.environ.get("PERSEPHONE_OPENLIBRARY", "1").strip().lower() not in _FALSY
     currency = os.environ.get("PERSEPHONE_CURRENCY", "").strip() or DEFAULT_CURRENCY
     covers = os.environ.get("PERSEPHONE_COVERS", "").strip() or None
+    hosts = tuple(h.strip() for h in os.environ.get("PERSEPHONE_HOSTS", "").split(",") if h.strip())
     return Settings(
         database_url=url,
         default_owner=owner,
         openlibrary=openlibrary,
         currency=currency,
         covers=covers,
+        allowed_hosts=hosts or LOCAL_HOSTS,
     )

@@ -193,6 +193,7 @@ The export keeps each book's cover link but not the image files: copy
 | `PERSEPHONE_OPENLIBRARY` | `1` | `0` disables ISBN lookups and Open Library covers |
 | `PERSEPHONE_COVERS` | `covers/` next to the database | Folder for downloaded covers |
 | `PERSEPHONE_CURRENCY` | `$` | Symbol shown next to prices in the Budget tab |
+| `PERSEPHONE_HOSTS` | this computer only | Host names the app answers to, separated by commas; any (`*`) when run with another `--host` |
 
 The schema is created automatically on start-up, new tables included, and older
 databases are upgraded where needed (for example to make a book's status

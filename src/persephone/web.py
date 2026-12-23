@@ -16,10 +16,11 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from persephone import __version__, photos
 from persephone.api import SUPERVISOR_PID_ENV, router
-from persephone.config import Settings, get_settings
+from persephone.config import LOCAL_HOSTS, Settings, get_settings
 from persephone.db import open_database, session_scope
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -84,6 +85,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return JSONResponse({"detail": "Requests from other sites are not allowed"}, 403)
         return await call_next(request)
 
+    # Other sites could also point a name of their own at this computer (DNS rebinding).
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
+
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(STATIC_DIR / "index.html")
@@ -109,6 +113,8 @@ def main(argv: list[str] | None = None) -> None:
         # Passed through the environment so that reloaded workers see it too.
         os.environ["PERSEPHONE_DB"] = args.db
         os.environ.pop("PERSEPHONE_DATABASE_URL", None)
+    if args.host not in LOCAL_HOSTS and not os.environ.get("PERSEPHONE_HOSTS"):
+        os.environ["PERSEPHONE_HOSTS"] = "*"  # opened to other computers on purpose
     if args.reload:
         # Save and Exit must stop the reloader, not just the worker it would wait on.
         os.environ[SUPERVISOR_PID_ENV] = str(os.getpid())
