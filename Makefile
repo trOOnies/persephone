@@ -22,6 +22,8 @@ export-data: ## Download your own data to a JSON file (OWNER=name to add yours)
 	$(PYTHON) -m persephone.userdata export $(if $(OWNER),--owner "$(OWNER)")
 import-data: ## Import your own data from a JSON file: make import-data FILE=...
 	$(PYTHON) -m persephone.userdata import "$(FILE)"
+browsers: ## Download the browsers for the browser tests (only needed once)
+	$(PYTHON) -m playwright install chromium firefox
 test: ## Run the test suite
 	$(PYTHON) -m pytest --cov
 lint: ## Apply the linter

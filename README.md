@@ -9,7 +9,7 @@ copy), what you have read, your ratings, favorites and notes.
 
 - **Backend:** Python 3.10+, [FastAPI](https://fastapi.tiangolo.com/), SQLAlchemy 2 on SQLite.
 - **Frontend:** plain HTML, CSS and JavaScript (no build step, no framework), served by FastAPI.
-- **Tooling:** pytest (+ coverage) and ruff.
+- **Tooling:** pytest (+ coverage), Playwright for the browser tests, and ruff.
 
 ## Quick start
 
@@ -134,7 +134,8 @@ ISBNs are validated and stored as ISBN-13, so `0-441-17271-7` and
 | `make import` | Import `info/books.yaml` and every `.csv` / `.json` file in `info/` |
 | `make export-data [OWNER=name]` | Back up the library to `local/persephone-export-….json` |
 | `make import-data FILE=path` | Restore / merge a backup |
-| `make test` | Run the tests with coverage |
+| `make test` | Run the tests with coverage (the browser tests are skipped until you run `make browsers`) |
+| `make browsers` | Download Chromium and Firefox for the browser tests, once. On a bare Linux they may also need `sudo .venv/bin/playwright install-deps` |
 | `make lint` | Run ruff (`ruff format` is also used for formatting) |
 | `make build` | Build the sdist and wheel |
 
