@@ -495,6 +495,7 @@ async function swapView(update, { bookId, authorId } = {}) {
     update(); // replaces `from`, so the name is never on two elements
     if (from) to = name(find());
   });
+  transition.ready.catch(() => { /* skipped, e.g. by going to yet another page: the update still ran */ });
   transition.finished.finally(() => {
     if (to) to.style.viewTransitionName = "";
     done();
