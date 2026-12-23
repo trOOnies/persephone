@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from persephone import __version__, photos
@@ -72,6 +72,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # Cover and photo file names change with their content, so they never go stale.
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
+
+    @app.middleware("http")
+    async def refuse_other_sites(request: Request, call_next):
+        """Only Persephone's own pages may change things, not other sites open in the browser.
+
+        Browsers say where a request comes from; scripts and ``curl`` send no such header.
+        """
+        site = request.headers.get("sec-fetch-site", "none")
+        if request.method not in ("GET", "HEAD", "OPTIONS") and site not in ("same-origin", "none"):
+            return JSONResponse({"detail": "Requests from other sites are not allowed"}, 403)
+        return await call_next(request)
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:

@@ -249,6 +249,29 @@ def test_stop_server_signals_itself_or_the_reloader(monkeypatch):
     assert sent == [(os.getpid(), signal.SIGINT), (4242, signal.SIGINT)]
 
 
+# ----------------------------------------------------------- other websites --
+
+
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])
+def test_other_sites_cannot_change_anything(app, client, add_book, site):
+    calls = []
+    app.state.shutdown = lambda: calls.append("stop")
+    book = add_book("Circe")
+    headers = {"Sec-Fetch-Site": site}
+    assert client.post("/api/shutdown", headers=headers).status_code == 403
+    assert client.delete(f"/api/books/{book['id']}", headers=headers).status_code == 403
+    assert calls == []
+    # Links from other sites still open.
+    assert client.get("/", headers=headers).status_code == 200
+    assert client.get(f"/api/books/{book['id']}", headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize("site", ["same-origin", "none"])
+def test_the_app_itself_can_change_things(client, site):
+    response = client.post("/api/books", json={"title": "A"}, headers={"Sec-Fetch-Site": site})
+    assert response.status_code == 201
+
+
 def test_scripts_are_served_as_javascript(client):
     content_type = client.get("/static/app.js").headers["content-type"]
     assert content_type.startswith("text/javascript")
