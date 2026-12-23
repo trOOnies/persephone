@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import mimetypes
 import os
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -100,17 +101,31 @@ def main(argv: list[str] | None = None) -> None:
     if args.reload:
         # Save and Exit must stop the reloader, not just the worker it would wait on.
         os.environ[SUPERVISOR_PID_ENV] = str(os.getpid())
-    else:
-        os.environ.pop(SUPERVISOR_PID_ENV, None)
+        uvicorn.run(
+            "persephone.web:create_app",
+            factory=True,
+            host=args.host,
+            port=args.port,
+            reload=True,
+            reload_dirs=[str(Path(__file__).parent)],
+        )
+        return
 
-    uvicorn.run(
-        "persephone.web:create_app",
-        factory=True,
-        host=args.host,
-        port=args.port,
-        reload=args.reload,
-        reload_dirs=[str(Path(__file__).parent)] if args.reload else None,
-    )
+    os.environ.pop(SUPERVISOR_PID_ENV, None)
+    app = create_app()
+    server = uvicorn.Server(uvicorn.Config(app, host=args.host, port=args.port))
+
+    def stop() -> None:
+        server.should_exit = True
+
+    # Save and Exit asks the server directly: on Windows a signal would kill it on the spot.
+    app.state.shutdown = stop
+    try:
+        server.run()
+    except KeyboardInterrupt:  # Ctrl+C, after uvicorn has closed everything
+        return
+    if not server.started:
+        sys.exit(3)  # as uvicorn.run does
 
 
 if __name__ == "__main__":

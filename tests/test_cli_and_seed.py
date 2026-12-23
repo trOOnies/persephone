@@ -89,10 +89,42 @@ def test_web_main_runs_uvicorn(monkeypatch, tmp_path):
     assert calls["reload_dirs"]
     assert config.get_settings().database_url == f"sqlite:///{db}"
 
-    web.main([])
-    assert calls["reload"] is False
-    assert calls["reload_dirs"] is None
-    assert calls["host"] == "127.0.0.1"
+
+class FakeServer:
+    """Stands in for ``uvicorn.Server``: "Save and Exit" is pressed as soon as it runs."""
+
+    starts = True
+    interrupted = False
+
+    def __init__(self, config):
+        type(self).last = self
+        self.config = config
+        self.started = self.should_exit = False
+
+    def run(self):
+        self.started = self.starts
+        if self.interrupted:
+            raise KeyboardInterrupt
+        if self.started:
+            self.config.app.state.shutdown()
+
+
+def test_web_main_without_reload_can_be_stopped_cleanly(monkeypatch):
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "Server", FakeServer)
+    web.main(["--port", "9001"])
+    server = FakeServer.last
+    assert server.should_exit is True
+    assert (server.config.host, server.config.port) == ("127.0.0.1", 9001)
+
+    monkeypatch.setattr(FakeServer, "interrupted", True)
+    web.main([])  # Ctrl+C is not an error
+
+    monkeypatch.setattr(FakeServer, "interrupted", False)
+    monkeypatch.setattr(FakeServer, "starts", False)
+    with pytest.raises(SystemExit):
+        web.main([])
 
 
 # ------------------------------------------------------------ open library --
