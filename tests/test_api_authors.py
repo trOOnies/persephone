@@ -1,3 +1,4 @@
+import base64
 import datetime as dt
 import struct
 import zlib
@@ -25,6 +26,24 @@ def jpeg(width: int, height: int) -> bytes:
     app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\0" + b"\0" * 9
     sof = b"\xff\xc0" + struct.pack(">HBHHB", 11, 8, height, width, 1) + b"\x01\x11\x00"
     return b"\xff\xd8" + app0 + sof + b"\0" * 64
+
+
+# Real images of 48 x 40 pixels, one for each way of storing the size.
+REAL_IMAGES = {
+    "lossy WebP": (
+        "UklGRkIAAABXRUJQVlA4IDYAAABQAwCdASowACgAP3G41WM0ryqmI4gCkC4JZwDPZAn83RDloAD+4uA1"
+        "D/I7CG7Jk09LjLad4AA="
+    ),
+    "lossless WebP": ("UklGRiQAAABXRUJQVlA4TBcAAAAvL8AJAAdQj4JWpv8BICH8P69G9D91AQA="),
+    "AVIF": (
+        "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAA"
+        "cGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAA"
+        "LQAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAA"
+        "FGlzcGUAAAAAAAAAMAAAACgAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEA"
+        "DQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAANW1kYXQSAAoJGBVvnaICGg0IMh4ex4eFWd///+LA"
+        "AADPyinHlIwPHKgJjXUJPWWTthg="
+    ),
+}
 
 
 def author_id(client, name: str) -> int:
@@ -133,6 +152,40 @@ def test_image_size_reads_headers():
     vp8x = b"RIFF\0\0\0\0WEBPVP8X" + b"\0" * 8 + (99).to_bytes(3, "little") * 2
     assert photos.image_size(vp8x) == (100, 100)
     assert photos.image_size(b"nothing") is None
+
+
+@pytest.mark.parametrize("kind", REAL_IMAGES)
+def test_image_size_of_real_webp_and_avif_files(kind):
+    assert photos.image_size(base64.b64decode(REAL_IMAGES[kind])) == (48, 40)
+
+
+def test_image_size_skips_jpeg_padding():
+    padded = jpeg(640, 480).replace(b"\xff\xc0", b"\xff\xff\xff\xc0")
+    assert photos.image_size(padded) == (640, 480)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        png(10, 20)[:18],  # cut short
+        b"RIFF\0\0\0\0WEBPnope" + b"\0" * 20,  # unknown kind of WebP
+        b"\0\0\0\x20ftypavif" + b"\0" * 20,  # AVIF without a size
+        b"\xff\xd8" + b"\0" * 20,  # JPEG with something else inside
+        b"\xff\xd8\xff\xe0\0\x02",  # JPEG that ends too soon
+    ],
+)
+def test_image_size_of_broken_files_is_unknown(data):
+    assert photos.image_size(data) is None
+
+
+def test_huge_photos_are_refused(client, add_book, monkeypatch):
+    monkeypatch.setattr(photos, "MAX_BYTES", 50)
+    add_book("Circe", authors=["Madeline Miller"])
+    aid = author_id(client, "Madeline Miller")
+    response = client.put(f"/api/authors/{aid}/photo", content=png(64, 64))
+    assert response.status_code == 422
+    assert "larger than" in response.json()["detail"]
+    assert client.get(f"/api/authors/{aid}").json()["photo"] is None
 
 
 def test_unused_photos_are_removed_on_start(settings, add_book, client):
