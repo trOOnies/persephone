@@ -1,5 +1,6 @@
 import json
 import urllib.error
+from pathlib import Path
 
 import pytest
 
@@ -50,7 +51,7 @@ def test_settings_from_environment(monkeypatch, tmp_path):
 
 def test_default_database_location(monkeypatch):
     monkeypatch.delenv("PERSEPHONE_DB")
-    assert config.get_settings().database_url == "sqlite:///local/persephone.db"
+    assert config.get_settings().database_url == f"sqlite:///{Path('local/persephone.db')}"
 
 
 def test_open_database_creates_folder(tmp_path):
