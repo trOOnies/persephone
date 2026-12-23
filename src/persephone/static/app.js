@@ -793,7 +793,7 @@ function renderResults() {
         <a class="btn" href="${libraryHref(new URLSearchParams())}">Clear filters</a></div>`;
     } else {
       results.innerHTML = `<div class="empty"><h2>Your library is an empty field</h2>
-        <p>Plant the first seed: add a book, or run <span class="code">make import</span> / <span class="code">make seed</span>.</p>
+        <p>Plant the first seed: add a book, or bring yours from Goodreads or a spreadsheet on the <a href="#/data">Backup</a> page.</p>
         <button type="button" class="btn btn-accent" data-action="add-book">${icon("plus")} Add your first book</button></div>`;
     }
     return;
@@ -2971,8 +2971,9 @@ function renderHelp() {
         </ul>
         <p class="help-callout warn">⚠️ <strong>Do this every now and then!</strong> If the computer breaks,
           a recent backup is <mark>the only way to get your library back</mark>.</p>
-        <p class="help-callout">📦 Coming from <strong>Goodreads</strong> or a spreadsheet? Those can be brought in too.
-          Ask whoever set up Persephone for you to run the import.</p>
+        <p class="help-callout">📦 Coming from <strong>Goodreads</strong> or a spreadsheet? Save your books as a
+          <strong>CSV file</strong> and drop it on the same <strong>Import</strong> box. On Goodreads it's under
+          <em>My Books → Import and export → Export library</em>. Books you already have <mark>keep your changes</mark>.</p>
       </section>
 
       <section class="help-section panel" id="help-tips">
@@ -3012,7 +3013,7 @@ async function renderBackup() {
           </select>
         </div>
         <div><a class="btn btn-primary" id="export-link" href="/api/export" download>${icon("download")} Download JSON</a></div>
-        <p class="hint">From a terminal: <span class="code">make export-data</span> or <span class="code">make export-data OWNER=name</span>.</p>
+        <p class="hint">Keep it somewhere safe, like a USB drive or a cloud folder.</p>
       </section>
       <section class="panel">
         <h2>${icon("upload")} Import</h2>
@@ -3030,7 +3031,7 @@ async function renderBackup() {
         <p>Covers are saved on this computer, so they keep working when a shop or Open Library removes the image. New and edited books get theirs automatically.</p>
         <p class="covers-status" aria-live="polite">Checking…</p>
         <div><button type="button" class="btn btn-secondary" id="download-covers">${icon("download")} Download missing covers</button></div>
-        <p class="hint">From a terminal: <span class="code">make covers</span>. The files are kept in <span class="code" id="covers-folder">local/covers</span>; back up that folder together with your export.</p>
+        <p class="hint">The files are kept in <span class="code" id="covers-folder">local/covers</span>; back up that folder together with your export.</p>
       </section>
     </div>`;
   refreshCoverStatus();
