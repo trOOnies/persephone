@@ -247,3 +247,8 @@ def test_stop_server_signals_itself_or_the_reloader(monkeypatch):
     monkeypatch.setenv(api.SUPERVISOR_PID_ENV, "4242")
     api.stop_server()
     assert sent == [(os.getpid(), signal.SIGINT), (4242, signal.SIGINT)]
+
+
+def test_scripts_are_served_as_javascript(client):
+    content_type = client.get("/static/app.js").headers["content-type"]
+    assert content_type.startswith("text/javascript")

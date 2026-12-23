@@ -6,6 +6,7 @@ Run it with ``python -m persephone.web [--reload] [--host H] [--port P] [--db PA
 from __future__ import annotations
 
 import argparse
+import mimetypes
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -21,6 +22,12 @@ from persephone.config import Settings, get_settings
 from persephone.db import open_database, session_scope
 
 STATIC_DIR = Path(__file__).parent / "static"
+
+# Windows takes these from its registry, where other programs may have changed them.
+# Browsers refuse to run app.js when it is served as plain text.
+mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("text/css", ".css")
+mimetypes.add_type("image/svg+xml", ".svg")
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
