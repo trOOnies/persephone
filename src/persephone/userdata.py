@@ -1,14 +1,16 @@
 """Back up and restore your library as a JSON file.
 
 The export holds everything Persephone knows about each book (catalog details,
-status, rating, favorite, review, tags, copies, quotes and the pages read each
-day), so it can rebuild a library from scratch or be merged into an existing one.
+status, rating, favorite, review, tags, characters, copies, quotes and the pages
+read each day) and your own stories with their comments, so it can rebuild a
+library from scratch or be merged into an existing one.
 
     python -m persephone.userdata export [--owner NAME] [--output FILE]
     python -m persephone.userdata import FILE
 
 With ``--owner`` only that person's copies are written, and the file is
 labelled with their name: handy to hand over "your" part of a shared library.
+Your stories are private, so that file leaves them out.
 """
 
 from __future__ import annotations
@@ -20,13 +22,13 @@ import re
 import sys
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from persephone import __version__, services
+from persephone import __version__, services, stories
 from persephone.cli import add_common_arguments, open_from_args
 from persephone.db import session_scope
 from persephone.models import Author, Book, BookAuthor, Publisher
@@ -34,8 +36,10 @@ from persephone.schemas import (
     AuthorDetails,
     BookCreate,
     BookOut,
+    CharacterRecord,
     ImportSummary,
     PublisherDetails,
+    StoryRecord,
 )
 
 FORMAT_NAME = "persephone-export"
@@ -74,6 +78,9 @@ _COPY_KEYS = ("owner", "format", "location", "acquired_on", "lent_to", "notes")
 _QUOTE_KEYS = ("text", "page", "speaker")
 
 
+Model = TypeVar("Model", bound=BaseModel)
+
+
 class FormatError(ValueError):
     """The payload is not a Persephone export."""
 
@@ -102,8 +109,9 @@ def export_data(session: Session, owner: str | None = None) -> dict[str, Any]:
             *services.book_load_options(), selectinload(Book.quotes), selectinload(Book.page_logs)
         )
         .order_by(Book.id)
-    ).unique()
-    return {
+    )
+    books = books.unique().all()
+    payload = {
         "format": FORMAT_NAME,
         "version": FORMAT_VERSION,
         "app_version": __version__,
@@ -112,7 +120,24 @@ def export_data(session: Session, owner: str | None = None) -> dict[str, Any]:
         "books": [book_record(book, owner) for book in books],
         "authors": author_records(session),
         "publishers": publisher_records(session),
+        "characters": character_records(session, books),
     }
+    if owner is None:
+        payload["stories"] = stories.export_stories(session)
+    return payload
+
+
+def character_records(session: Session, books: list[Book]) -> list[dict[str, Any]]:
+    """The characters, with the positions of their books in the export."""
+    position = {book.id: index for index, book in enumerate(books)}
+    return [
+        {
+            "name": character.name,
+            "description": character.description,
+            "books": [position[book.id] for book in character.books],
+        }
+        for character in services.list_characters(session)
+    ]
 
 
 def _has_details(record: dict[str, Any]) -> bool:
@@ -184,9 +209,10 @@ def import_data(
     Existing books (same ISBN, or same title and author) get their personal data
     replaced by the file's, missing details filled in, tags added and missing
     copies created. The file's reading days replace the same days, and the other
-    days are kept. Unknown books are created.
+    days are kept. Unknown books are created. A story is only replaced by a newer one.
     """
     summary = ImportSummary()
+    books: dict[int, Book] = {}
     for index, record in enumerate(_records(payload), start=1):
         label = f"{source} #{index}"
         if isinstance(record, dict) and record.get("title"):
@@ -199,6 +225,7 @@ def import_data(
         book, result = services.upsert_book(
             session, data, default_owner=default_owner, overwrite_personal=overwrite_personal
         )
+        books[index - 1] = book
         if result == "created" and isinstance(record, dict):
             added_at = _parse_added_at(record.get("added_at"))
             if added_at is not None:
@@ -211,8 +238,26 @@ def import_data(
             publishers=_numbered(payload.get("publishers"), "publisher"),
             overwrite=overwrite_personal,
         )
+        characters = _valid(CharacterRecord, payload.get("characters"), "character", summary)
+        for character in characters:
+            found = [books[at] for at in character.books if at in books]
+            services.merge_character(session, character, found, overwrite=overwrite_personal)
+        written = _valid(StoryRecord, payload.get("stories"), "story", summary)
+        for result, count in stories.import_stories(session, written).items():
+            setattr(summary, result, getattr(summary, result) + count)
     session.flush()
     return summary
+
+
+def _valid(schema: type[Model], items: Any, label: str, summary: ImportSummary) -> list[Model]:
+    """Parse a backup's records, adding the invalid ones to the summary's errors."""
+    records = []
+    for name, item in _numbered(items, label):
+        try:
+            records.append(schema.model_validate(item))
+        except ValidationError as exc:
+            summary.errors.append(f"{name}: {_problems(exc)}")
+    return records
 
 
 def _problems(exc: ValidationError) -> str:

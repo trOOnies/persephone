@@ -4,12 +4,15 @@ A :class:`Book` holds both the catalog information (title, authors, ISBN...)
 and the reader's personal data (status, rating, favorite, review). Physical or
 digital copies, each with an owner, live in :class:`Copy`. Quotes from a book
 are :class:`Quote` rows, and physical copies can stand on a :class:`Shelf` of a
-:class:`Bookcase` (a "physical library" in the app).
+:class:`Bookcase` (a "physical library" in the app). A :class:`Character` can
+appear in many books. The Writing tab keeps your own :class:`Story` rows, each
+with its :class:`Comment` rows.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 
 from sqlalchemy import (
     Boolean,
@@ -37,6 +40,18 @@ book_tags = Table(
     Base.metadata,
     Column("book_id", ForeignKey("books.id", ondelete="CASCADE"), primary_key=True),
     Column("tag_id", ForeignKey("tags.id", ondelete="CASCADE"), primary_key=True),
+)
+
+book_characters = Table(
+    "book_characters",
+    Base.metadata,
+    Column("book_id", ForeignKey("books.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "character_id",
+        ForeignKey("characters.id", ondelete="CASCADE"),
+        primary_key=True,
+        index=True,
+    ),
 )
 
 
@@ -126,6 +141,23 @@ class Tag(Base):
     books: Mapped[list[Book]] = relationship(secondary=book_tags, back_populates="tags")
 
 
+class Character(Base):
+    """Somebody who appears in one or more books.
+
+    Names are not unique: two unrelated books can each have a John.
+    """
+
+    __tablename__ = "characters"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), index=True)
+    description: Mapped[str | None] = mapped_column(Text)
+
+    books: Mapped[list[Book]] = relationship(
+        secondary=book_characters, back_populates="characters", order_by="Book.id"
+    )
+
+
 class Book(Base):
     __tablename__ = "books"
 
@@ -182,6 +214,11 @@ class Book(Base):
         back_populates="book",
         cascade="all, delete-orphan",
         order_by="(Quote.page, Quote.id)",
+    )
+    characters: Mapped[list[Character]] = relationship(
+        secondary=book_characters,
+        back_populates="books",
+        order_by="(func.lower(Character.name), Character.id)",
     )
     page_logs: Mapped[list[PageLog]] = relationship(
         cascade="all, delete-orphan", order_by="PageLog.day"
@@ -342,3 +379,45 @@ class CartItem(Base):
 
     cart: Mapped[Cart] = relationship(back_populates="items")
     book: Mapped[Book] = relationship(lazy="joined")
+
+
+class Story(Base):
+    """A piece of your own writing (Writing tab)."""
+
+    __tablename__ = "stories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # The same in every backup, so that restoring one finds the story again.
+    uid: Mapped[str] = mapped_column(String(32), unique=True, default=lambda: uuid.uuid4().hex)
+    title: Mapped[str] = mapped_column(String(500))
+    # JSON list of blocks (see persephone.schemas.Block): text and marks, never HTML.
+    content: Mapped[str] = mapped_column(Text, default="[]")
+    # Goes up each time the text is saved, to notice another tab saving over it.
+    revision: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    comments: Mapped[list[Comment]] = relationship(
+        back_populates="story", cascade="all, delete-orphan", order_by="Comment.id"
+    )
+
+
+class Comment(Base):
+    """A note next to a story. Other comments quote it by its id, as ``#12``.
+
+    The text it is about, if any, is marked with its id in the story's content.
+    """
+
+    __tablename__ = "comments"
+    # Ids are never used again, so "#12" cannot end up meaning another comment.
+    __table_args__ = {"sqlite_autoincrement": True}  # noqa: RUF012
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    story_id: Mapped[int] = mapped_column(ForeignKey("stories.id", ondelete="CASCADE"), index=True)
+    text: Mapped[str] = mapped_column(Text)
+    todo: Mapped[bool] = mapped_column(Boolean, default=False)
+    done: Mapped[bool] = mapped_column(Boolean, default=False)  # only for a TODO
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    story: Mapped[Story] = relationship(back_populates="comments")

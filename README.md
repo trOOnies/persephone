@@ -78,6 +78,16 @@ are at <http://127.0.0.1:8000/docs>.
   review and notes, **quotes** (text, page and, optionally, who said it; listed
   by page and kept in backups), tags, and full details, plus an *About the author* box
   linking to each author's page.
+- **Characters** on each book's page. A character can be in many books (the dialog
+  offers the ones with a similar name) and has a page with all of them.
+- **Writing** tab for your own stories, saved as you type: bold, italic, underline,
+  strikethrough, five highlight colors, chapters, headings, quotes, scene breaks,
+  undo and word count. Select text to put a **comment** beside it. Each comment has a
+  number that is never used again, so another one can quote it (`#12`), and can
+  mention something in your library: type `@` and pick it, which writes
+  `@author:"Jane Austen"` (also `@book:`, `@character:` and `@series:`). Typing
+  `@author:Jane Austen` works too, and mentions follow renames. A comment can be a
+  **TODO** to tick when done. *Show comments* is None, Comments (No TODOs) or All.
 - **Authors** tab: everyone who wrote one of your books, searchable by name,
   nationality, language or genre. Each author's page shows their books (in the
   order they first came out) and their photo, nationality, languages, gender,
@@ -221,15 +231,17 @@ you made in the app are kept. Copies are created for `--owner` (default:
 ### Backups (`make export-data` / `make import-data`)
 
 The export is a complete JSON snapshot: book details, status, rating, favorite,
-dates, review, tags, copies, quotes and the pages read each day, plus author and publisher details. With `OWNER=name` only that person's copies are
-included (all books are still exported) and the file is labelled with their
+dates, review, tags, characters, copies, quotes and the pages read each day, plus author and publisher details and your stories with their comments. With `OWNER=name` only that person's copies are
+included (all books are still exported, but not your stories) and the file is labelled with their
 name, which is useful for handing over "your" part of a shared library.
 
 Restoring merges into the current library. Matching books take the file's
 personal data (status, rating, favorite, dates, review), have missing details
 filled in, gain the file's tags and get any missing copies. Unknown books are
 created. The pages read on a day are replaced by the file's, never added up, and
-days that are not in the file are kept. Backups can also be downloaded and restored from the *Backup* page.
+days that are not in the file are kept. A story that is already there is only
+replaced, comments included, by a newer version of it; a restored comment gets a
+new number if another one has its own, and so do the quotes of it. Backups can also be downloaded and restored from the *Backup* page.
 The export keeps each book's cover link but not the image files: copy
 `local/covers/` along with it, or run `make covers` after restoring.
 
@@ -258,17 +270,19 @@ src/persephone/
   api.py          JSON API under /api
   services.py     business logic shared by the API and the CLIs
   budget.py       Budget tab: carts, prices and their effect on ownership
+  stories.py      Writing tab: stories, comments and their backup
+  mentions.py     what comments point to: @author:"…" and #12
   metrics.py      Metrics tab: streaks, reading days, pace and finished books
   covers.py       local copies of the book covers
   photos.py       square author photos (upload checks)
-  models.py       SQLAlchemy models (Book, Author, Publisher, Tag, Copy, Cart)
+  models.py       SQLAlchemy models (Book, Author, Publisher, Character, Copy, Cart, Story...)
   schemas.py      Pydantic request/response models and validation
   importer.py     info/ importer (YAML, Goodreads, CSV, JSON)
   userdata.py     JSON backup and restore
   seed.py         demo data
   openlibrary.py  ISBN lookup
   isbn.py         ISBN-10/13 validation and normalization
-  static/         the frontend (index.html, app.css, app.js)
+  static/         the frontend (index.html, app.css, app.js, and editor.js: the text editor)
 tests/            pytest suite
 ```
 
@@ -277,7 +291,10 @@ tests/            pytest suite
 `GET/POST /api/books` (filters: `q status favorite owned owner author tag lent
 min_rating`, `sort`, `order`, `limit`, `offset`) ·
 `GET/PATCH/DELETE /api/books/{id}` · `POST /api/books/{id}/copies` ·
-`PATCH/DELETE /api/copies/{id}` · `GET/PATCH /api/authors/{id}` ·
+`PATCH/DELETE /api/copies/{id}` · `POST /api/books/{id}/characters` ·
+`DELETE /api/books/{id}/characters/{id}` · `GET /api/characters` · `GET/PATCH /api/characters/{id}` ·
+`GET/POST /api/stories` · `GET/PATCH/DELETE /api/stories/{id}` ·
+`GET/POST /api/stories/{id}/comments` · `PATCH/DELETE /api/comments/{id}` · `GET /api/mentions` · `GET/PATCH /api/authors/{id}` ·
 `PUT/DELETE /api/authors/{id}/photo` (the image as the body) ·
 `GET /api/authors | /api/publishers | /api/tags |
 /api/owners | /api/stats | /api/metrics | /api/config` (authors and publishers include their details) · `GET /api/lookup/isbn/{isbn}` ·

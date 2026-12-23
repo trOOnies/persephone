@@ -33,9 +33,11 @@ from persephone import (
     photos,
     services,
     shelves,
+    stories,
     userdata,
 )
 from persephone import isbn as isbn_utils
+from persephone import mentions as mentions_index
 from persephone.config import Settings
 from persephone.models import Book
 from persephone.schemas import (
@@ -53,11 +55,18 @@ from persephone.schemas import (
     CartItemUpdate,
     CartOut,
     CartUpdate,
+    CharacterCreate,
+    CharacterOut,
+    CharacterUpdate,
+    CommentCreate,
+    CommentOut,
+    CommentUpdate,
     CopyCreate,
     CopyOut,
     CopyUpdate,
     CoverStatus,
     ImportSummary,
+    MentionTarget,
     Metrics,
     NameCount,
     PublisherOut,
@@ -68,6 +77,11 @@ from persephone.schemas import (
     ShelvedCopy,
     Stats,
     Status,
+    StoryCreate,
+    StoryOut,
+    StorySaved,
+    StorySummary,
+    StoryUpdate,
 )
 
 router = APIRouter(prefix="/api")
@@ -326,6 +340,151 @@ def update_quote(quote_id: int, data: QuoteUpdate, session: SessionDep) -> Quote
 def delete_quote(quote_id: int, session: SessionDep) -> Response:
     services.delete_quote(session, _quote_or_404(session, quote_id))
     return Response(status_code=204)
+
+
+# ------------------------------------------------------------- characters ---
+
+
+def _character_or_404(session: Session, character_id: int):
+    try:
+        return services.get_character(session, character_id)
+    except services.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Character not found") from exc
+
+
+@router.get("/characters", response_model=list[CharacterOut], tags=["characters"])
+def list_characters(session: SessionDep) -> list[CharacterOut]:
+    """Every character with the books they appear in, by name."""
+    return [CharacterOut.model_validate(c) for c in services.list_characters(session)]
+
+
+@router.get("/characters/{character_id}", response_model=CharacterOut, tags=["characters"])
+def get_character(character_id: int, session: SessionDep) -> CharacterOut:
+    return CharacterOut.model_validate(_character_or_404(session, character_id))
+
+
+@router.patch("/characters/{character_id}", response_model=CharacterOut, tags=["characters"])
+def update_character(character_id: int, data: CharacterUpdate, session: SessionDep) -> CharacterOut:
+    """Change a character in every book they appear in."""
+    character = _character_or_404(session, character_id)
+    try:
+        services.update_character(session, character, data)
+    except services.ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return CharacterOut.model_validate(character)
+
+
+@router.post(
+    "/books/{book_id}/characters",
+    response_model=CharacterOut,
+    status_code=201,
+    tags=["characters"],
+)
+def add_character(book_id: int, data: CharacterCreate, session: SessionDep) -> CharacterOut:
+    """Add a new character to the book, or (with ``character_id``) one from another book."""
+    book = _book_or_404(session, book_id)
+    if data.character_id is not None:
+        _character_or_404(session, data.character_id)
+    try:
+        character = services.add_character(session, book, data)
+    except services.ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    session.expire_all()
+    return CharacterOut.model_validate(character)
+
+
+@router.delete("/books/{book_id}/characters/{character_id}", status_code=204, tags=["characters"])
+def remove_character(book_id: int, character_id: int, session: SessionDep) -> Response:
+    """Take the character out of this book. Without other books, they are deleted."""
+    book = _book_or_404(session, book_id)
+    try:
+        services.remove_character(session, book, _character_or_404(session, character_id))
+    except services.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail="They are not in this book") from exc
+    return Response(status_code=204)
+
+
+# --------------------------------------------------------------- writing ---
+
+
+def _story_or_404(session: Session, story_id: int):
+    try:
+        return stories.get_story(session, story_id)
+    except services.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Story not found") from exc
+
+
+def _comment_or_404(session: Session, comment_id: int):
+    try:
+        return stories.get_comment(session, comment_id)
+    except services.NotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Comment not found") from exc
+
+
+@router.get("/stories", response_model=list[StorySummary], tags=["writing"])
+def list_stories(session: SessionDep) -> list[StorySummary]:
+    """Your stories without their text, the last one changed first."""
+    return stories.list_stories(session)
+
+
+@router.post("/stories", response_model=StoryOut, status_code=201, tags=["writing"])
+def create_story(data: StoryCreate, session: SessionDep) -> StoryOut:
+    return stories.story_out(stories.create_story(session, data))
+
+
+@router.get("/stories/{story_id}", response_model=StoryOut, tags=["writing"])
+def get_story(story_id: int, session: SessionDep) -> StoryOut:
+    return stories.story_out(_story_or_404(session, story_id))
+
+
+@router.patch("/stories/{story_id}", response_model=StorySaved, tags=["writing"])
+def update_story(story_id: int, data: StoryUpdate, session: SessionDep) -> StorySaved:
+    """Save the title, the text or both. Answers without the text."""
+    story = _story_or_404(session, story_id)
+    try:
+        stories.update_story(session, story, data)
+    except services.ConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return StorySaved.model_validate(story)
+
+
+@router.delete("/stories/{story_id}", status_code=204, tags=["writing"])
+def delete_story(story_id: int, session: SessionDep) -> Response:
+    """Delete a story and its comments."""
+    stories.delete_story(session, _story_or_404(session, story_id))
+    return Response(status_code=204)
+
+
+@router.get("/stories/{story_id}/comments", response_model=list[CommentOut], tags=["writing"])
+def list_comments(story_id: int, session: SessionDep) -> list[CommentOut]:
+    return mentions_index.comments_out(session, _story_or_404(session, story_id).comments)
+
+
+@router.post(
+    "/stories/{story_id}/comments", response_model=CommentOut, status_code=201, tags=["writing"]
+)
+def add_comment(story_id: int, data: CommentCreate, session: SessionDep) -> CommentOut:
+    """Add a comment. To put it on some text, add its id to that text's ``comments``."""
+    comment = stories.add_comment(session, _story_or_404(session, story_id), data)
+    return stories.comment_out(session, comment)
+
+
+@router.patch("/comments/{comment_id}", response_model=CommentOut, tags=["writing"])
+def update_comment(comment_id: int, data: CommentUpdate, session: SessionDep) -> CommentOut:
+    comment = stories.update_comment(session, _comment_or_404(session, comment_id), data)
+    return stories.comment_out(session, comment)
+
+
+@router.delete("/comments/{comment_id}", status_code=204, tags=["writing"])
+def delete_comment(comment_id: int, session: SessionDep) -> Response:
+    stories.delete_comment(session, _comment_or_404(session, comment_id))
+    return Response(status_code=204)
+
+
+@router.get("/mentions", response_model=list[MentionTarget], tags=["writing"])
+def list_mentions(session: SessionDep) -> list[MentionTarget]:
+    """Every author, book, character and series that a comment can mention."""
+    return mentions_index.build_index(session).targets
 
 
 # --------------------------------------------------------------- shelves ---

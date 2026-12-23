@@ -1,5 +1,7 @@
 // Persephone — a small, dependency-free single page app talking to /api.
 
+import { COLORS, createEditor } from "./editor.js";
+
 // Two statuses: ownership first, then (only for owned books) the reading status.
 const OWNERSHIP = { wanted: "Wanted", owned: "Owned" };
 const STATUS = { to_read: "To read", reading: "Reading", read: "Read", abandoned: "Abandoned" };
@@ -36,6 +38,9 @@ const state = {
   config: { default_owner: "Me", openlibrary: true, version: "", currency: "$" },
   layout: storage.get("persephone.layout") || "grid",
   library: null, // { params, items, total, page, pages }
+  writing: null, // the open story
+  unsaved: new Map(), // stories with changes to save, by id: also after leaving their page
+  commentDrafts: new Map(), // comments left half written, by story
 };
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -77,6 +82,12 @@ function icon(name) {
     return: '<path d="M9 14l-4-4 4-4"/><path d="M5 10h9a5 5 0 0 1 0 10h-2"/>',
     file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
     globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+    redo: '<path d="M15 14l4-4-4-4"/><path d="M19 10h-9a5 5 0 0 0 0 10h2"/>',
+    comment: '<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>',
+    quote: '<path d="M10 7H5v6h5V7zM10 13c0 3-1.5 4-4 5M19 7h-5v6h5V7zM19 13c0 3-1.5 4-4 5"/>',
+    eraser: '<path d="M8 20l-5-5L14 4l7 7-9 9z"/><path d="M8.5 9.5l7 7M8 20h13"/>',
+    person: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+    layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
     external: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
   };
   return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths[name] || ""}</svg>`;
@@ -153,7 +164,7 @@ async function api(path, { method = "GET", body, raw, query } = {}) {
   }
   if (response.status === 204) return null;
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new ApiError(describeError(data?.detail, response.status));
+  if (!response.ok) throw Object.assign(new ApiError(describeError(data?.detail, response.status)), { status: response.status });
   return data;
 }
 
@@ -430,6 +441,7 @@ function setTitle(text) {
 async function route() {
   const { parts, params } = parseHash();
   const [section = "library", id] = parts;
+  if (section !== "writing" || Number(id) !== state.writing?.id) closeStory();
   try {
     if (section === "favorites") {
       // The old Favorites page is now the library's favorites filter.
@@ -444,6 +456,11 @@ async function route() {
       await renderAuthors(params);
     } else if (section === "author" && id) {
       await renderAuthorPage(Number(id));
+    } else if (section === "character" && id) {
+      await renderCharacterPage(Number(id));
+    } else if (section === "writing") {
+      if (id) await renderStory(Number(id), params);
+      else await renderWriting();
     } else if (section === "shelves") {
       await renderShelves();
     } else if (section === "budget") {
@@ -454,8 +471,9 @@ async function route() {
       await renderMetrics();
     } else if (section === "data") {
       await renderBackup();
-    } else if (section === "help") {
-      renderHelp();
+    } else if (section === "help" || section.startsWith("help-")) { // #help-quotes: a link to a part of it
+      if (view.dataset.view !== "help") renderHelp();
+      document.getElementById(section)?.scrollIntoView();
     } else {
       setNav(null);
       view.dataset.view = "missing";
@@ -641,7 +659,8 @@ function bindLibraryToolbar() {
     });
   }
   $("#author-filter", view).addEventListener("click", (e) => {
-    if (e.target.closest("[data-clear-author]")) updateParams({ author: null });
+    const clear = e.target.closest("[data-clear-filter]");
+    if (clear) updateParams({ [clear.dataset.clearFilter]: null });
   });
 }
 
@@ -662,10 +681,11 @@ function syncToolbar(params) {
     chip.setAttribute("aria-pressed", String(chip.dataset.status === (params.get("status") || "")));
   }
   $("[data-filter-fav]", view).setAttribute("aria-pressed", String(Boolean(params.get("fav"))));
-  const author = params.get("author");
-  $("#author-filter", view).innerHTML = author
-    ? `<button type="button" class="chip" aria-pressed="true" data-clear-author aria-label="Stop filtering by ${esc(author)}">${esc(author)} ${icon("x")}</button>`
-    : "";
+  // Filters that come from a link, not from a menu.
+  $("#author-filter", view).innerHTML = ["author", "series"].filter((key) => params.get(key)).map((key) => {
+    const name = esc(params.get(key));
+    return `<button type="button" class="chip" aria-pressed="true" data-clear-filter="${key}" aria-label="Stop filtering by ${name}">${name} ${icon("x")}</button>`;
+  }).join(" ");
   syncLayoutButtons();
 }
 
@@ -701,6 +721,7 @@ function apiQuery(params, offset) {
     owner: params.get("owner"),
     tag: params.get("tag"),
     author: params.get("author"),
+    series: params.get("series"),
     favorite: params.get("fav") ? true : null,
     ...ownFilterQuery(own),
     sort,
@@ -773,7 +794,7 @@ function pagerHtml(params, page, pages) {
 }
 
 function hasFilters(params) {
-  return ["q", "status", "fav", "own", "owner", "tag", "author"].some((k) => params.get(k));
+  return ["q", "status", "fav", "own", "owner", "tag", "author", "series"].some((k) => params.get(k));
 }
 
 function renderResults() {
@@ -1014,6 +1035,8 @@ function renderBookDetail(book) {
             </div>
           </form>
         </section>
+
+        ${charactersPanelHtml(book)}
 
         ${quotesPanelHtml(book)}
 
@@ -2015,6 +2038,167 @@ async function deleteQuote(id) {
   } catch (error) { toast(error.message, { error: true }); }
 }
 
+// -------------------------------------------------------------- characters --
+
+function characterHref(id) {
+  return `#/character/${id}`;
+}
+
+function charactersPanelHtml(book) {
+  const { characters } = book;
+  return `
+    <section class="panel" aria-labelledby="characters-title">
+      <div class="section-title">
+        <h2 id="characters-title">Characters${characters.length ? ` <span class="count">${characters.length}</span>` : ""}</h2>
+        <button type="button" class="btn btn-secondary btn-sm" data-key="add-character" data-action="add-character">${icon("plus")} Add character</button>
+      </div>
+      ${characters.length
+        ? `<ul class="characters">${characters.map(characterHtml).join("")}</ul>`
+        : '<p class="muted-text">Nobody yet. Add who appears in this book, also if they come from another one.</p>'}
+    </section>`;
+}
+
+function characterHtml(character) {
+  return `
+    <li class="character">
+      ${avatarHtml(character, { size: "sm" })}
+      <div class="character-text">
+        <a href="${characterHref(character.id)}">${esc(character.name)}</a>
+        ${character.description ? `<p>${esc(character.description)}</p>` : ""}
+      </div>
+      <button type="button" class="btn btn-ghost btn-icon" data-key="edit-character-${character.id}" data-edit-character="${character.id}" aria-label="Edit ${esc(character.name)}" title="Edit">${icon("edit")}</button>
+      <button type="button" class="btn btn-ghost btn-icon" data-remove-character="${character.id}" aria-label="Remove ${esc(character.name)} from this book" title="Remove from this book">${icon("x")}</button>
+    </li>`;
+}
+
+const characterDialog = $("#character-dialog");
+const characterForm = $("#character-form");
+
+async function openCharacterDialog(character = null) {
+  characterForm.reset();
+  showFormError(characterForm, "");
+  characterForm.dataset.characterId = character ? character.id : "";
+  $("#character-dialog-title").textContent = character ? "Edit character" : "Add a character";
+  $("#ch-rename-hint").hidden = !character;
+  characterForm.elements.name.value = character?.name || "";
+  characterForm.elements.description.value = character?.description || "";
+  state.otherCharacters = [];
+  syncCharacterMatches();
+  openDialog(characterDialog);
+  characterForm.elements.name.focus();
+  if (character) return;
+  const book = state.book;
+  try {
+    const all = await api("/characters");
+    // Those already in this book cannot be added again.
+    state.otherCharacters = all.filter((c) => !c.books.some((b) => b.id === book.id));
+    syncCharacterMatches();
+  } catch { /* new characters can still be added */ }
+}
+
+// While typing a name, offer the characters of other books that match it.
+function syncCharacterMatches() {
+  const box = $("#character-matches");
+  const typed = fold(characterForm.elements.name.value.trim());
+  const matches = typed ? state.otherCharacters.filter((c) => fold(c.name).includes(typed)).slice(0, 6) : [];
+  const picked = $("input:checked", box)?.value;
+  const same = matches.find((c) => fold(c.name) === typed);
+  const choice = matches.some((c) => String(c.id) === picked) ? picked : same && picked === undefined ? String(same.id) : "";
+  box.hidden = !matches.length;
+  $(".character-options", box).innerHTML = !matches.length ? "" : [
+    ...matches.map((c) => ({ value: String(c.id), name: c.name, detail: `In ${c.books.map((b) => b.title).join(", ")}` })),
+    { value: "", name: "Somebody new", detail: "Not in any of your books yet" },
+  ].map((option) => `
+    <label class="shelve-option">
+      <input type="radio" name="character" value="${option.value}"${option.value === choice ? " checked" : ""}>
+      <span><strong>${esc(option.name)}</strong><small>${esc(option.detail)}</small></span>
+    </label>`).join("");
+  syncCharacterFields();
+}
+
+function syncCharacterFields() {
+  const existing = Boolean($('input[name="character"]:checked', characterForm)?.value);
+  $("#ch-description").closest(".field").hidden = existing; // they already have theirs
+}
+
+async function submitCharacter(event) {
+  event.preventDefault();
+  const els = characterForm.elements;
+  const id = characterForm.dataset.characterId;
+  const existing = $('input[name="character"]:checked', characterForm)?.value;
+  const body = { name: els.name.value.trim(), description: els.description.value.trim() || null };
+  if (!body.name) { showFormError(characterForm, "Who is it? Type their name."); els.name.focus(); return; }
+  const submit = $('button[type="submit"]', characterForm);
+  submit.disabled = true;
+  try {
+    const saved = id
+      ? await api(`/characters/${id}`, { method: "PATCH", body })
+      : await api(`/books/${state.book.id}/characters`, { method: "POST", body: existing ? { character_id: Number(existing) } : body });
+    closeDialog(characterDialog);
+    toast(id ? "Character updated" : `${saved.name} added`);
+    if (view.dataset.view === "character") await renderCharacterPage(saved.id);
+    else renderBookDetail(await api(`/books/${state.book.id}`));
+  } catch (error) {
+    showFormError(characterForm, error.message);
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function removeCharacter(id) {
+  const book = state.book;
+  try {
+    const character = await api(`/characters/${id}`);
+    const others = character.books.length - 1;
+    const text = others
+      ? `Remove ${character.name} from “${book.title}”? They stay in ${plural(others, "other book")}.`
+      : `Remove ${character.name}? They are in no other book, so this deletes them. This cannot be undone.`;
+    if (!(await confirmDialog(text, "Remove"))) return;
+    await api(`/books/${book.id}/characters/${id}`, { method: "DELETE" });
+    toast(`${character.name} removed`);
+    renderBookDetail(await api(`/books/${book.id}`));
+  } catch (error) { toast(error.message, { error: true }); }
+}
+
+async function renderCharacterPage(id) {
+  setNav(null);
+  const hash = location.hash;
+  let character;
+  let books;
+  try {
+    character = await api(`/characters/${id}`);
+    books = await Promise.all(character.books.map((b) => api(`/books/${b.id}`)));
+  } catch (error) {
+    if (location.hash !== hash) return;
+    view.dataset.view = "character";
+    view.innerHTML = `<div class="empty"><h2>Character not found</h2><p>${esc(error.message)}</p><a class="btn btn-primary" href="#/">Back to the library</a></div>`;
+    return;
+  }
+  if (location.hash !== hash) return; // went somewhere else meanwhile
+  await swapView(() => {
+    view.dataset.view = "character";
+    state.character = character;
+    setTitle(character.name);
+    view.innerHTML = `
+      <a class="back-link" href="#/book/${books[0].id}">${icon("back")} ${esc(books[0].title)}</a>
+      <header class="author-hero">
+        ${avatarHtml(character, { size: "xl" })}
+        <div class="author-hero-text">
+          <h1>${esc(character.name)}</h1>
+          <p class="author-facts">Character in ${plural(books.length, "book")}</p>
+          ${character.description ? `<p class="description">${esc(character.description)}</p>` : ""}
+          <div class="actions">
+            <button type="button" class="btn" data-action="edit-character">${icon("edit")} Edit character</button>
+          </div>
+        </div>
+      </header>
+      <section aria-labelledby="character-books-title">
+        <div class="section-title"><h2 id="character-books-title">Books</h2></div>
+        <div class="book-grid">${chronological(books).map(bookCard).join("")}</div>
+      </section>`;
+  });
+}
+
 // ----------------------------------------------------------------- shelves --
 
 const MAX_BOOKCASES = 10;
@@ -3005,6 +3189,811 @@ function finishedHtml(books) {
     ${books.some((b) => b.days === null) ? '<p class="chart-note table-note">Add a “Started” date to a book to see how long it took.</p>' : ""}`;
 }
 
+// ----------------------------------------------------------------- writing --
+
+const COMMENT_FILTERS = { none: "None", notes: "Comments (No TODOs)", all: "All" };
+const FILTER_KEY = "persephone.comments";
+const MENTIONS = {
+  author: { label: "Author", icon: "edit", href: (part) => authorHref(part.id) },
+  book: { label: "Book", icon: "book", href: (part) => `#/book/${part.id}` },
+  character: { label: "Character", icon: "person", href: (part) => characterHref(part.id) },
+  series: { label: "Series", icon: "layers", href: (part) => libraryHref(new URLSearchParams({ series: part.text })) },
+};
+const SAVE_DELAY = 800;
+const SUGGESTIONS = 8;
+const besideText = matchMedia("(min-width: 1000px)"); // as in app.css: comments next to the text, or below it
+
+// Dates from the server are in UTC, without saying so.
+function formatMoment(iso) {
+  return new Date(`${iso}Z`).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function commentCounts(story) {
+  return [
+    story.comments ? plural(story.comments, "comment") : null,
+    story.todos ? `${story.todos_done} of ${plural(story.todos, "TODO")} done` : null,
+  ].filter(Boolean).join(" · ");
+}
+
+async function renderWriting() {
+  setNav("writing");
+  setTitle("Writing");
+  const hash = location.hash;
+  await Promise.all([...state.unsaved.values()].map(saveStory)); // so the list is up to date
+  const stories = await api("/stories");
+  if (location.hash !== hash) return;
+  await swapView(() => {
+    view.dataset.view = "writing";
+    view.innerHTML = `
+      <div class="page-head">
+        <div>
+          <h1>Writing</h1>
+          <p class="lede">Your own stories, with notes in the margin.</p>
+          <span class="ornament" aria-hidden="true"></span>
+        </div>
+        ${stories.length ? `<button type="button" class="btn btn-accent" data-action="new-story">${icon("plus")} New story</button>` : ""}
+      </div>
+      ${stories.length ? `<div class="story-list">${stories.map((story) => `
+        <a class="panel story-card" href="#/writing/${story.id}">
+          <h2>${esc(story.title)}</h2>
+          <p>${plural(story.words, "word")}</p>
+          <p>${esc(commentCounts(story))}</p>
+          <p class="story-card-date">Changed ${esc(formatMoment(story.updated_at))}</p>
+        </a>`).join("")}</div>`
+        : `<div class="empty"><h2>A blank page</h2><p>Every book in your library started like this.</p>
+          <button type="button" class="btn btn-accent" data-action="new-story">${icon("plus")} Start your first story</button></div>`}`;
+  });
+}
+
+async function newStory() {
+  try {
+    const story = await api("/stories", { method: "POST", body: {} });
+    location.hash = `#/writing/${story.id}`;
+  } catch (error) { toast(error.message, { error: true }); }
+}
+
+// --- the page of a story
+
+const TOOLBAR = [
+  ["History", [
+    { tool: "undo", label: "Undo", key: "Ctrl+Z", icon: "return" },
+    { tool: "redo", label: "Redo", key: "Ctrl+Y", icon: "redo" },
+  ]],
+  ["Style", [
+    { tool: "bold", label: "Bold", key: "Ctrl+B", html: "<b>B</b>" },
+    { tool: "italic", label: "Italic", key: "Ctrl+I", html: "<i>I</i>" },
+    { tool: "underline", label: "Underline", key: "Ctrl+U", html: "<u>U</u>" },
+    { tool: "strike", label: "Strikethrough", key: "Ctrl+Shift+X", html: "<s>S</s>" },
+  ]],
+  ["Highlight", Object.entries(COLORS).map(([color, name]) => (
+    { tool: "highlight", value: color, label: `Highlight in ${name.toLowerCase()}`, html: `<span class="swatch" data-color="${color}"></span>` }))],
+  ["Paragraph", [
+    { tool: "type", value: "heading", label: "Chapter title", text: "Chapter" },
+    { tool: "type", value: "subheading", label: "Heading", text: "Heading" },
+    { tool: "type", value: "quote", label: "Quote", text: "Quote" },
+    { tool: "break", label: "Scene break", text: "⁂" },
+  ]],
+  ["Clean up", [{ tool: "clear", label: "Clear formatting", icon: "eraser" }]],
+  ["Comment", [{ tool: "comment", label: "Add a comment", key: "Ctrl+Alt+M", icon: "comment", text: "Comment" }]],
+];
+const ACTIONS = new Set(["undo", "redo", "break", "clear", "comment"]); // the rest stay pressed
+
+function toolHtml({ tool, value = "", label, key, html = "", text = "", icon: name }) {
+  const title = key ? `${label} (${key})` : label;
+  return `<button type="button" class="tool" data-tool="${tool}" data-value="${value}" aria-label="${esc(label)}" title="${esc(title)}"${ACTIONS.has(tool) ? "" : ' aria-pressed="false"'}>${name ? icon(name) : ""}${html}${text ? `<span class="tool-text">${esc(text)}</span>` : ""}</button>`;
+}
+
+function storyShell(w) {
+  return `
+    <a class="back-link" href="#/writing">${icon("back")} Writing</a>
+    <div class="story">
+      <header class="story-head">
+        <label class="visually-hidden" for="story-title">Title</label>
+        <input id="story-title" class="story-title" maxlength="500" autocomplete="off" placeholder="Untitled story" value="${esc(w.title)}">
+        <p class="story-facts"><span id="story-words"></span></p>
+      </header>
+      <div class="story-bar">
+        <div class="story-tools" role="toolbar" focusgroup="toolbar wrap" aria-label="Text formatting" aria-controls="story-text">
+          ${TOOLBAR.map(([name, tools]) => `<div class="tool-group" role="group" aria-label="${name}">${tools.map(toolHtml).join("")}</div>`)
+            .join('<span class="tool-line" role="separator" aria-orientation="vertical"></span>')}
+        </div>
+        <div class="story-view">
+          <select id="story-chapters" class="select-compact" aria-label="Go to a chapter" hidden></select>
+          <span class="status-label" id="comment-filter-label">Show comments</span>
+          <div class="segmented" role="group" aria-labelledby="comment-filter-label">
+            ${Object.entries(COMMENT_FILTERS).map(([key, label]) => `<button type="button" data-comment-filter="${key}" aria-pressed="false">${esc(label)}</button>`).join("")}
+          </div>
+        </div>
+        <span id="story-saved" role="status"></span>
+        <div class="story-conflict" role="alert" hidden></div>
+      </div>
+      <div class="story-desk">
+        <div class="story-page">
+          <div id="story-text" class="story-text" role="textbox" aria-multiline="true" aria-label="Story text" data-placeholder="Once upon a time…" spellcheck="true"></div>
+        </div>
+        <aside class="story-comments" aria-label="Comments"></aside>
+      </div>
+      <div class="danger-zone">
+        <button type="button" class="btn btn-danger" data-action="delete-story">${icon("trash")} Delete story</button>
+      </div>
+    </div>`;
+}
+
+async function renderStory(id, params) {
+  setNav("writing");
+  const open = state.writing;
+  const wanted = Number(params.get("comment")) || null;
+  if (open?.id === id) { // only a link to one of its comments
+    if (wanted) showComment(open, wanted);
+    return;
+  }
+  const hash = location.hash;
+  const unsaved = state.unsaved.get(id);
+  if (unsaved) await saveStory(unsaved);
+  let story;
+  let comments;
+  let targets;
+  try {
+    [story, comments, targets] = await Promise.all([api(`/stories/${id}`), api(`/stories/${id}/comments`), api("/mentions")]);
+  } catch (error) {
+    if (location.hash !== hash) return;
+    view.dataset.view = "story";
+    view.innerHTML = `<div class="empty"><h2>Story not found</h2><p>${esc(error.message)}</p><a class="btn btn-primary" href="#/writing">All stories</a></div>`;
+    return;
+  }
+  if (location.hash !== hash) return; // went somewhere else meanwhile
+  const kept = state.unsaved.get(id); // it could not be saved: go on with the text we have
+  const w = {
+    id,
+    title: kept ? kept.title : story.title,
+    revision: kept ? kept.revision : story.revision,
+    comments,
+    targets,
+    filter: COMMENT_FILTERS[storage.get(FILTER_KEY)] ? storage.get(FILTER_KEY) : "all",
+    active: null,
+    composer: null,
+    color: "yellow",
+    changes: new Set(kept?.changes), // "title" and "content", when they have to be saved
+    conflict: Boolean(kept?.conflict),
+  };
+  await swapView(() => {
+    if (location.hash !== hash) return; // left while the page was turning
+    state.writing = w;
+    view.dataset.view = "story";
+    view.innerHTML = storyShell(w);
+    setTitle(w.title);
+    bindStory(w, kept ? kept.editor.content() : story.content);
+    window.scrollTo(0, 0);
+  });
+  if (state.writing !== w) return;
+  if (w.changes.size) storyChanged(w, null);
+  const draft = state.commentDrafts.get(id);
+  if (draft) {
+    state.commentDrafts.delete(id);
+    openComposer(w, { ...draft, anchored: false });
+  }
+  if (wanted) showComment(w, wanted);
+}
+
+function bindStory(w, content) {
+  w.root = $("#story-text", view);
+  w.aside = $(".story-comments", view);
+  w.toolbar = $(".story-tools", view);
+  w.editor = createEditor(w.root, {
+    content,
+    onChange: () => storyChanged(w, "content"),
+    onSelect: (now) => syncTools(w, now),
+    onShortcut: (name) => (name === "comment" ? openComposer(w) : w.editor.toggleHighlight(w.color)),
+    decorate: (ids) => anchorClass(w, ids),
+    isKnown: (id) => w.comments.some((c) => c.id === id),
+  });
+
+  const title = $("#story-title", view);
+  title.addEventListener("input", () => {
+    w.title = title.value.trim();
+    setTitle(w.title || "Untitled story");
+    storyChanged(w, "title");
+  });
+  title.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    w.root.focus();
+  });
+
+  // The text keeps its selection while a tool is clicked.
+  w.toolbar.addEventListener("mousedown", (event) => event.preventDefault());
+  w.toolbar.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-tool]");
+    if (button && button.getAttribute("aria-disabled") !== "true") useTool(w, button.dataset.tool, button.dataset.value);
+  });
+  bindRovingFocus(w.toolbar);
+
+  $("#story-chapters", view).addEventListener("change", (event) => {
+    const block = Number(event.target.value);
+    event.target.value = "";
+    w.editor.goTo(block);
+  });
+  for (const button of $$("[data-comment-filter]", view)) {
+    button.addEventListener("click", () => setCommentFilter(w, button.dataset.commentFilter));
+  }
+  w.root.addEventListener("click", (event) => {
+    const ids = event.target.closest("[data-comments]")?.dataset.comments.split(" ").map(Number) || [];
+    const id = ids.findLast((one) => isCommentShown(w, one));
+    if (id) activateComment(w, id, { reveal: "card" });
+    else activateComment(w, null);
+  });
+  bindComments(w);
+  $(".story-conflict", view).addEventListener("click", (event) => {
+    const choice = event.target.closest("[data-conflict]")?.dataset.conflict;
+    if (choice) resolveConflict(w, choice);
+  });
+
+  w.resizes = new ResizeObserver(() => layoutCommentsSoon(w));
+  w.resizes.observe(w.root);
+  syncCommentFilter(w);
+  renderComments(w);
+  syncStoryFacts(w);
+  syncConflict(w);
+}
+
+// The arrow keys move inside a toolbar, which is one stop for Tab. Chrome does it by
+// itself with the focusgroup attribute; this is for Firefox and Safari.
+function bindRovingFocus(bar) {
+  if ("focusGroup" in HTMLElement.prototype) return;
+  const items = $$("button", bar);
+  items.forEach((item, i) => { item.tabIndex = i ? -1 : 0; });
+  bar.addEventListener("focusin", (event) => {
+    if (items.includes(event.target)) for (const item of items) item.tabIndex = item === event.target ? 0 : -1;
+  });
+  bar.addEventListener("keydown", (event) => {
+    const at = items.indexOf(event.target);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: -1 }[event.key];
+    if (at < 0 || to === undefined) return;
+    event.preventDefault();
+    items.at(to % items.length).focus();
+  });
+}
+
+function useTool(w, tool, value) {
+  const { editor } = w;
+  if (tool === "highlight") { w.color = value; editor.toggleHighlight(value); }
+  else if (tool === "type") editor.setType(value);
+  else if (tool === "break") editor.insertBreak();
+  else if (tool === "clear") editor.clearFormatting();
+  else if (tool === "undo") editor.undo();
+  else if (tool === "redo") editor.redo();
+  else if (tool === "comment") openComposer(w);
+  else editor.toggle(tool);
+}
+
+function syncTools(w, now) {
+  for (const button of $$("[data-tool]", w.toolbar)) {
+    const { tool, value } = button.dataset;
+    if (tool === "undo" || tool === "redo") button.setAttribute("aria-disabled", String(!(tool === "undo" ? now.canUndo : now.canRedo)));
+    else if (!ACTIONS.has(tool)) button.setAttribute("aria-pressed", String(tool === "highlight" ? now.highlight === value : tool === "type" ? now.type === value : now[tool]));
+  }
+}
+
+function syncStoryFacts(w) {
+  const words = w.editor.words();
+  $("#story-words", view).textContent = `${plural(words, "word")}${words ? ` · ${plural(Math.max(1, Math.round(words / 230)), "minute")} to read` : ""}`;
+  const headings = w.editor.headings();
+  const html = `<option value="">Go to…</option>${headings.map((h) => `<option value="${h.block}">${h.type === "subheading" ? "&nbsp;&nbsp;&nbsp;" : ""}${esc(h.text)}</option>`).join("")}`;
+  const select = $("#story-chapters", view);
+  select.hidden = !headings.length;
+  if (w.chapters !== html) { select.innerHTML = html; w.chapters = html; }
+}
+
+// --- saving, a moment after each change
+
+function storyChanged(w, what) {
+  if (what) w.changes.add(what);
+  state.unsaved.set(w.id, w);
+  clearTimeout(w.timer);
+  w.timer = setTimeout(() => saveStory(w), SAVE_DELAY);
+  if (state.writing !== w || !w.editor) return;
+  if (!w.conflict) setSaved(w, "Saving…");
+  syncStoryFacts(w);
+  const anchors = anchoredIds(w).join();
+  if (anchors !== w.anchors) renderComments(w); // some text lost or got back its comment
+  else layoutCommentsSoon(w);
+}
+
+function setSaved(w, text, isError = false) {
+  if (state.writing !== w) return;
+  const box = $("#story-saved", view);
+  if (box.textContent !== text) box.textContent = text;
+  box.classList.toggle("is-error", isError);
+}
+
+// Returns whether everything is saved. One request at a time, until nothing is left.
+function saveStory(w) {
+  clearTimeout(w.timer);
+  w.saving ??= saveChanges(w).finally(() => { w.saving = null; });
+  return w.saving;
+}
+
+async function saveChanges(w) {
+  while (w.changes.size && !w.conflict) {
+    const saving = [...w.changes];
+    const body = {};
+    if (w.changes.has("title")) body.title = w.title || "Untitled story";
+    if (w.changes.has("content")) Object.assign(body, { content: w.editor.content(), revision: w.revision });
+    w.changes.clear();
+    try {
+      w.revision = (await api(`/stories/${w.id}`, { method: "PATCH", body })).revision;
+    } catch (error) {
+      for (const what of saving) w.changes.add(what);
+      if (error.status === 409) {
+        w.conflict = true;
+        syncConflict(w);
+      } else if (error.status === 404) { // deleted in another tab
+        w.gone = true;
+        setSaved(w, "This story was deleted, so it cannot be saved. Copy your text first if you want to keep it.", true);
+      } else {
+        setSaved(w, `Not saved yet. ${error.message}`, true);
+        w.timer = setTimeout(() => saveStory(w), 5000);
+      }
+      return false;
+    }
+  }
+  if (w.changes.size) return false;
+  state.unsaved.delete(w.id);
+  setSaved(w, "Saved");
+  return true;
+}
+
+function syncConflict(w) {
+  if (state.writing !== w) return;
+  const box = $(".story-conflict", view);
+  box.hidden = !w.conflict;
+  box.innerHTML = w.conflict ? `
+    <p><strong>This story was also changed somewhere else</strong>, maybe in another tab. Which text do you want to keep?</p>
+    <div class="actions">
+      <button type="button" class="btn btn-sm" data-conflict="mine">Keep the one on this page</button>
+      <button type="button" class="btn btn-sm" data-conflict="other">Load the other one</button>
+    </div>` : "";
+  if (w.conflict) setSaved(w, "Not saved", true);
+}
+
+async function resolveConflict(w, choice) {
+  try {
+    if (choice === "mine") w.revision = (await api(`/stories/${w.id}`)).revision;
+  } catch (error) { toast(error.message, { error: true }); return; }
+  w.conflict = false;
+  if (choice === "mine") {
+    syncConflict(w);
+    saveStory(w);
+    return;
+  }
+  w.changes.clear();
+  closeStory();
+  route();
+}
+
+// Leaving its page. What is left to save is saved in the background.
+function closeStory() {
+  const w = state.writing;
+  if (!w) return;
+  state.writing = null;
+  w.editor.destroy();
+  w.resizes.disconnect();
+  const { composer } = w;
+  if (composer && !composer.editing && composer.area.value.trim()) {
+    state.commentDrafts.set(w.id, { text: composer.area.value, todo: composer.todo.checked });
+  }
+  if (w.changes.size && !w.gone) saveStory(w);
+  else if (!w.saving) state.unsaved.delete(w.id);
+}
+
+async function deleteStory(w) {
+  const name = w.title || "Untitled story";
+  const { length } = w.comments;
+  if (!(await confirmDialog(`Delete “${name}”${length ? ` and its ${plural(length, "comment")}` : ""}? This cannot be undone.`))) return;
+  try {
+    await w.saving;
+    w.changes.clear();
+    clearTimeout(w.timer);
+    await api(`/stories/${w.id}`, { method: "DELETE" });
+    state.unsaved.delete(w.id);
+    toast(`“${name}” deleted`);
+    location.hash = "#/writing";
+  } catch (error) { toast(error.message, { error: true }); }
+}
+
+// --- comments beside the text
+
+function isCommentShown(w, id) {
+  if (id === 0 || w.composer?.editing === id) return true; // being written
+  const comment = w.comments.find((c) => c.id === id);
+  return Boolean(comment) && (w.filter === "all" || (w.filter === "notes" && !comment.todo));
+}
+
+function anchorClass(w, ids) {
+  const shown = ids.filter((id) => isCommentShown(w, id));
+  if (!shown.length) return "";
+  const comments = shown.map((id) => w.comments.find((c) => c.id === id)).filter(Boolean);
+  return [
+    "anchor",
+    comments.length && comments.every((c) => c.done) ? "is-done" : comments.some((c) => c.todo && !c.done) ? "is-todo" : "",
+    shown.includes(0) || shown.includes(w.active) ? "is-active" : "",
+  ].filter(Boolean).join(" ");
+}
+
+function anchoredIds(w) { // in the order of the text
+  return [...new Set($$("[data-comments]", w.root).flatMap((el) => el.dataset.comments.split(" ").map(Number)))];
+}
+
+function commentPartHtml(w, part) {
+  if (part.type === "text") return esc(part.text);
+  if (part.type === "comment") {
+    if (part.id === null) return `<span class="mention is-missing" title="This comment does not exist any more">${esc(part.text)}</span>`;
+    return `<a class="mention" href="#/writing/${part.story_id}?comment=${part.id}" data-quoted="${part.id}" title="${esc(part.preview)}">${esc(part.text)}</a>`;
+  }
+  const kind = MENTIONS[part.kind];
+  const inner = `${icon(kind.icon)}${esc(part.text)}`;
+  return part.id === null
+    ? `<span class="mention is-missing" title="${kind.label}, not in your library any more">${inner}</span>`
+    : `<a class="mention" href="${esc(kind.href(part))}" title="${kind.label}">${inner}</a>`;
+}
+
+function commentHtml(w, comment, anchored) {
+  const name = `${comment.todo ? "TODO" : "comment"} #${comment.id}`;
+  return `
+    <article class="comment${comment.todo ? " is-todo" : ""}${comment.done ? " is-done" : ""}" data-comment="${comment.id}" aria-label="${name}" tabindex="-1">
+      <header class="comment-head">
+        <button type="button" class="comment-id" data-key="comment-${comment.id}" data-comment-action="show" title="${anchored ? "Show its text" : "Its text was deleted, or it never had one"}">#${comment.id}</button>
+        ${comment.todo ? '<span class="pill">TODO</span>' : ""}
+        ${anchored ? "" : '<span class="comment-loose">On no text</span>'}
+        <span class="comment-tools">
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" data-comment-action="quote" aria-label="Quote ${name}" title="Quote it in another comment">${icon("quote")}</button>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" data-key="edit-comment-${comment.id}" data-comment-action="edit" aria-label="Edit ${name}" title="Edit">${icon("edit")}</button>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" data-comment-action="delete" aria-label="Delete ${name}" title="Delete">${icon("trash")}</button>
+        </span>
+      </header>
+      <p class="comment-text">${comment.parts.map((part) => commentPartHtml(w, part)).join("")}</p>
+      <footer class="comment-foot">
+        ${comment.todo ? `<label class="check"><input type="checkbox" data-key="done-${comment.id}" data-comment-action="done"${comment.done ? " checked" : ""}> Done</label>` : ""}
+        <time datetime="${comment.created_at}Z">${esc(formatMoment(comment.created_at))}</time>
+      </footer>
+    </article>`;
+}
+
+function renderComments(w) {
+  const anchored = anchoredIds(w);
+  w.anchors = anchored.join();
+  // Those on no text first, then in the order of the text.
+  const place = (id) => anchored.indexOf(id);
+  const shown = w.comments.filter((c) => isCommentShown(w, c.id)).sort((a, b) => place(a.id) - place(b.id) || a.id - b.id);
+  const { composer } = w;
+  const typing = composer?.form.contains(document.activeElement);
+  const focused = document.activeElement;
+  const restoreFocus = rememberFocus();
+  const cards = shown.map((c) => {
+    if (composer?.editing === c.id) return composer.form;
+    const holder = document.createElement("div");
+    holder.innerHTML = commentHtml(w, c, place(c.id) >= 0);
+    return holder.firstElementChild;
+  });
+  if (composer && !composer.editing) {
+    // After the comments on the same text, or on top if it has none.
+    const at = shown.findIndex((c) => place(c.id) > place(0));
+    cards.splice(place(0) < 0 ? 0 : at < 0 ? cards.length : at, 0, composer.form);
+  }
+  w.resizes.disconnect();
+  w.aside.replaceChildren(...cards);
+  w.aside.hidden = w.filter === "none" && !composer;
+  if (!cards.length) {
+    const hidden = w.comments.length;
+    w.aside.innerHTML = `<p class="muted-text comments-empty">${hidden
+      ? `${plural(hidden, "TODO")} hidden.`
+      : "No comments yet. Select some text and press Comment."}</p>`;
+  }
+  for (const card of cards) w.resizes.observe(card);
+  w.resizes.observe(w.root);
+  if (typing) focused.focus({ preventScroll: true });
+  else restoreFocus();
+  markActive(w);
+  w.editor.redecorate();
+  layoutComments(w);
+}
+
+function layoutCommentsSoon(w) {
+  w.layout ??= requestAnimationFrame(() => { w.layout = null; if (state.writing === w) layoutComments(w); });
+}
+
+// Each comment next to its text. Where they don't fit, the active one keeps its place.
+function layoutComments(w) {
+  const cards = [...w.aside.children].filter((card) => card.matches(".comment"));
+  if (!besideText.matches || w.aside.hidden) {
+    for (const card of cards) card.style.top = "";
+    w.aside.style.minHeight = "";
+    return;
+  }
+  const gap = 10;
+  const base = w.aside.getBoundingClientRect().top;
+  const places = cards.map((card) => {
+    const id = Number(card.dataset.comment);
+    const rect = w.editor.anchor(id)?.getClientRects()[0];
+    return { id, wanted: rect ? Math.max(0, rect.top - base) : 0, height: card.offsetHeight, top: 0 };
+  });
+  const down = (from) => {
+    for (let i = from; i < places.length; i++) {
+      const above = places[i - 1];
+      places[i].top = Math.max(places[i].wanted, above ? above.top + above.height + gap : 0);
+    }
+  };
+  down(0);
+  const main = places.findIndex((p) => (w.composer ? p.id === (w.composer.editing || 0) : p.id === w.active));
+  if (main > 0) {
+    const needed = places.slice(0, main).reduce((sum, p) => sum + p.height + gap, 0);
+    places[main].top = Math.max(places[main].wanted, needed);
+    for (let i = main - 1; i >= 0; i--) places[i].top = Math.min(places[i].top, places[i + 1].top - places[i].height - gap);
+    down(main + 1);
+  }
+  cards.forEach((card, i) => { card.style.top = `${places[i].top}px`; });
+  const last = places.at(-1);
+  w.aside.style.minHeight = last ? `${last.top + last.height}px` : "";
+}
+
+function markActive(w) {
+  for (const card of $$("[data-comment]", w.aside)) card.classList.toggle("is-active", Number(card.dataset.comment) === w.active);
+}
+
+function activateComment(w, id, { reveal } = {}) {
+  if (w.active !== id) {
+    w.active = id;
+    markActive(w);
+    w.editor.redecorate();
+    layoutComments(w);
+  }
+  const target = reveal === "card" ? $(`[data-comment="${id}"]`, w.aside) : reveal === "text" ? w.editor.anchor(id) : null;
+  if (reveal === "card" && besideText.matches) return; // it is already next to its text
+  target?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
+// From a link: whatever is needed to see that comment.
+function showComment(w, id) {
+  const comment = w.comments.find((c) => c.id === id);
+  if (!comment) { toast(`There is no comment #${id} in this story`, { error: true }); return; }
+  if (!isCommentShown(w, id)) setCommentFilter(w, comment.todo ? "all" : "notes");
+  activateComment(w, id, { reveal: w.editor.anchor(id) && besideText.matches ? "text" : null });
+  const card = $(`[data-comment="${id}"]`, w.aside);
+  card.focus({ preventScroll: true });
+  if (!w.editor.anchor(id) || !besideText.matches) card.scrollIntoView({ block: "center" });
+}
+
+function syncCommentFilter(w) {
+  for (const button of $$("[data-comment-filter]", view)) button.setAttribute("aria-pressed", String(button.dataset.commentFilter === w.filter));
+  $(".story-desk", view).dataset.filter = w.filter;
+}
+
+function setCommentFilter(w, filter) {
+  w.filter = filter;
+  storage.set(FILTER_KEY, filter);
+  syncCommentFilter(w);
+  renderComments(w);
+}
+
+async function reloadComments(w) {
+  w.comments = await api(`/stories/${w.id}/comments`); // all: quotes show the comments they quote
+  if (state.writing === w) renderComments(w);
+}
+
+function bindComments(w) {
+  w.aside.addEventListener("click", async (event) => {
+    const quoted = event.target.closest("[data-quoted]");
+    if (quoted && w.comments.some((c) => c.id === Number(quoted.dataset.quoted))) {
+      event.preventDefault();
+      showComment(w, Number(quoted.dataset.quoted));
+      return;
+    }
+    const id = Number(event.target.closest("[data-comment]")?.dataset.comment);
+    const comment = w.comments.find((c) => c.id === id);
+    if (!comment || event.target.closest("a")) return;
+    const action = event.target.closest("[data-comment-action]")?.dataset.commentAction;
+    if (action === "quote") openComposer(w, { text: `#${id} `, quoting: id });
+    else if (action === "edit") openComposer(w, { editing: comment, text: comment.text, todo: comment.todo });
+    else if (action === "delete") deleteComment(w, comment);
+    else if (action === "done") {
+      try {
+        await api(`/comments/${id}`, { method: "PATCH", body: { done: event.target.checked } });
+        await reloadComments(w);
+      } catch (error) {
+        toast(error.message, { error: true });
+        renderComments(w);
+      }
+    } else if (!event.target.closest("label")) activateComment(w, id, { reveal: action === "show" ? "text" : null });
+  });
+}
+
+async function deleteComment(w, comment) {
+  if (!(await confirmDialog(`Delete ${comment.todo ? "TODO" : "comment"} #${comment.id}? This cannot be undone.`))) return;
+  try {
+    await api(`/comments/${comment.id}`, { method: "DELETE" });
+    w.editor.removeAnchor(comment.id);
+    await reloadComments(w);
+  } catch (error) { toast(error.message, { error: true }); }
+}
+
+// --- writing a comment
+
+function openComposer(w, { editing = null, text = "", todo = false, quoting = null, anchored = true } = {}) {
+  if (w.composer) {
+    // One at a time. Quoting while writing puts the number in the text.
+    const { area } = w.composer;
+    if (quoting) area.setRangeText(text, area.selectionStart, area.selectionEnd, "end");
+    else if (!area.value.trim() && editing) { closeComposer(w); openComposer(w, { editing, text, todo }); return; }
+    area.focus();
+    return;
+  }
+  const form = document.createElement("form");
+  form.className = "comment comment-form";
+  form.dataset.comment = editing ? editing.id : 0;
+  form.noValidate = true;
+  form.innerHTML = `
+    <label class="visually-hidden" for="comment-text">${editing ? `Edit #${editing.id}` : "New comment"}</label>
+    <div class="comment-area">
+    <textarea id="comment-text" rows="3" maxlength="10000" placeholder="Write a comment…" autocomplete="off"
+      aria-describedby="comment-hint" aria-autocomplete="list" aria-controls="comment-suggestions"></textarea>
+    <ul id="comment-suggestions" class="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
+    </div>
+    <p class="hint" id="comment-hint"><kbd>@</kbd> mentions an author, book, character or series. <kbd>#</kbd> quotes a comment.</p>
+    <label class="check"><input type="checkbox" name="todo"> It's a TODO</label>
+    <p class="form-error" role="alert" hidden></p>
+    <div class="comment-buttons">
+      <button type="button" class="btn btn-ghost btn-sm" data-cancel>Cancel</button>
+      <button type="submit" class="btn btn-primary btn-sm">${editing ? "Save" : "Add comment"}</button>
+    </div>`;
+  const area = $("textarea", form);
+  area.value = text;
+  w.composer = { editing: editing?.id || null, form, area, todo: form.elements.todo };
+  form.elements.todo.checked = todo;
+  bindSuggestions(w, area, $(".suggestions", form));
+  form.addEventListener("submit", (event) => { event.preventDefault(); submitComment(w); });
+  $("[data-cancel]", form).addEventListener("click", () => closeComposer(w, { toText: true }));
+  form.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); submitComment(w); }
+    else if (event.key === "Escape" && area.value === text) closeComposer(w, { toText: true });
+  });
+
+  w.active = editing?.id ?? null;
+  if (!editing && quoting) w.editor.copyAnchor(quoting, 0); // on the same text
+  else if (!editing && anchored) w.editor.addAnchor(0);
+  if (w.filter === "none") setCommentFilter(w, "notes");
+  else renderComments(w);
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(area.value.length, area.value.length);
+  form.scrollIntoView({ block: "nearest" });
+}
+
+function closeComposer(w, { toText = false } = {}) {
+  const { editing } = w.composer;
+  w.composer = null;
+  if (!editing) w.editor.removeAnchor(0);
+  renderComments(w);
+  if (toText) w.root.focus({ preventScroll: true });
+}
+
+async function submitComment(w) {
+  const { editing, form, area, todo } = w.composer;
+  const body = { text: area.value.trim(), todo: todo.checked };
+  if (!body.text) { showFormError(form, "Type the comment first."); area.focus(); return; }
+  const submit = $('button[type="submit"]', form);
+  if (submit.disabled) return;
+  submit.disabled = true;
+  try {
+    const saved = editing
+      ? await api(`/comments/${editing}`, { method: "PATCH", body })
+      : await api(`/stories/${w.id}/comments`, { method: "POST", body });
+    if (!editing) w.editor.renameAnchor(0, saved.id);
+    w.composer = null;
+    w.active = saved.id;
+    // Never hide what was just written.
+    if (saved.todo && w.filter === "notes") { w.filter = "all"; storage.set(FILTER_KEY, "all"); }
+    w.comments = [...w.comments.filter((c) => c.id !== saved.id), saved];
+    if (state.writing !== w) { saveStory(w); return; }
+    syncCommentFilter(w);
+    await reloadComments(w);
+    announce(editing ? `Comment #${saved.id} saved` : `Comment #${saved.id} added`);
+    if (state.writing === w) $(`[data-comment="${saved.id}"]`, w.aside)?.focus({ preventScroll: true });
+  } catch (error) {
+    showFormError(form, error.message);
+    submit.disabled = false;
+  }
+}
+
+// --- @mentions and #quotes while typing
+
+function matchRank(name, query) { // 0 is best; null doesn't match
+  const at = fold(name).indexOf(query);
+  return at < 0 ? null : at === 0 ? 0 : /\w/.test(fold(name)[at - 1]) ? 2 : 1;
+}
+
+// What to offer for the text before the caret: { from, options }, or null.
+function suggest(w, text) {
+  const hash = text.match(/(?:^|[^\w&#/])#([^\n#@]{0,40})$/);
+  if (hash && !/^\d+\W/.test(hash[1])) {
+    const query = fold(hash[1].trim());
+    const plain = (c) => c.parts.map((part) => part.text).join("");
+    const options = w.comments
+      .filter((c) => c.id !== w.composer?.editing && (/^\d+$/.test(query) ? String(c.id).startsWith(query) : fold(plain(c)).includes(query)))
+      .toReversed().slice(0, SUGGESTIONS)
+      .map((c) => ({ insert: `#${c.id} `, name: `#${c.id}`, detail: plain(c), icon: "comment" }));
+    return options.length ? { from: text.length - hash[1].length - 1, options } : null;
+  }
+  const at = text.match(/(?:^|[^\w])@([^\n@"]{0,60})$/);
+  if (!at) return null;
+  const from = text.length - at[1].length - 1;
+  const [, kind, name] = at[1].match(/^(author|book|character|series):\s?(.*)$/i) || [null, null, at[1]];
+  const query = fold(name.trimStart());
+  const kinds = kind ? [] : Object.entries(MENTIONS).filter(([key]) => key.startsWith(query))
+    .map(([key, { label, icon: iconName }]) => ({ insert: `@${key}:`, name: `@${key}:`, detail: `${label}…`, icon: iconName, more: true }));
+  const names = !query && !kind ? [] : w.targets
+    .filter((target) => !kind || target.kind === kind.toLowerCase())
+    .map((target) => ({ target, rank: matchRank(target.name, query) }))
+    .filter(({ rank }) => rank !== null)
+    .sort((a, b) => a.rank - b.rank || a.target.name.localeCompare(b.target.name))
+    .slice(0, SUGGESTIONS)
+    .map(({ target }) => ({
+      insert: `@${target.kind}:"${target.name.replace(/["\\]/g, "\\$&")}" `,
+      name: target.name,
+      detail: [MENTIONS[target.kind].label, target.detail].filter(Boolean).join(" · "),
+      icon: MENTIONS[target.kind].icon,
+    }));
+  const options = [...kinds, ...names];
+  return options.length ? { from, options } : null;
+}
+
+function bindSuggestions(w, area, list) {
+  let found = null;
+  let picked = 0;
+
+  const paint = () => {
+    list.hidden = !found;
+    list.innerHTML = found ? found.options.map((option, i) => `
+      <li id="suggestion-${i}" role="option" aria-selected="${i === picked}" data-option="${i}">
+        ${icon(option.icon)}<span><strong>${esc(option.name)}</strong><small>${esc(option.detail)}</small></span>
+      </li>`).join("") : "";
+    if (found) {
+      area.setAttribute("aria-activedescendant", `suggestion-${picked}`);
+      $(`[data-option="${picked}"]`, list).scrollIntoView({ block: "nearest" });
+    } else area.removeAttribute("aria-activedescendant");
+  };
+  const update = () => {
+    found = area.selectionStart === area.selectionEnd ? suggest(w, area.value.slice(0, area.selectionStart)) : null;
+    picked = 0;
+    paint();
+  };
+  const choose = (option) => {
+    area.setRangeText(option.insert, found.from, area.selectionStart, "end");
+    area.focus();
+    if (option.more) update();
+    else { found = null; paint(); }
+  };
+
+  area.addEventListener("input", update);
+  area.addEventListener("click", update);
+  area.addEventListener("blur", () => { found = null; paint(); });
+  area.addEventListener("keydown", (event) => {
+    if (!found || event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey) return;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) {
+      picked = (picked + step + found.options.length) % found.options.length;
+      paint();
+    } else if (event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) choose(found.options[picked]);
+    else if (event.key === "Escape") { found = null; paint(); }
+    else return;
+    event.preventDefault();
+  });
+  list.addEventListener("mousedown", (event) => event.preventDefault()); // keep the focus in the text
+  list.addEventListener("click", (event) => {
+    const option = event.target.closest("[data-option]");
+    if (option) choose(found.options[Number(option.dataset.option)]);
+  });
+}
+
 // -------------------------------------------------------------------- help --
 
 function renderHelp() {
@@ -3028,8 +4017,10 @@ function renderHelp() {
         <a href="#help-start">🚀 Getting started</a>
         <a href="#help-reading">📖 Tracking your reading</a>
         <a href="#help-copies">📚 Copies &amp; lending</a>
+        <a href="#help-characters">🎭 Characters</a>
         <a href="#help-quotes">💬 Quotes</a>
         <a href="#help-shelves">🪵 Shelves</a>
+        <a href="#help-writing">🖋️ Writing</a>
         <a href="#help-find">🔎 Finding books</a>
         <a href="#help-authors">✍️ Authors</a>
         <a href="#help-budget">💰 Budget</a>
@@ -3093,6 +4084,13 @@ function renderHelp() {
         </ul>
       </section>
 
+      <section class="help-section panel" id="help-characters">
+        <h2>🎭 Characters</h2>
+        <p>On a book's page, press <span class="help-btn">＋ Add character</span> and type their name. If somebody in
+          another book has a similar name, Persephone asks <mark>whether it's the same one</mark>: that way Sherlock Holmes
+          is a single character in all his books, and two unrelated Johns stay apart. Click a character to see all their books.</p>
+      </section>
+
       <section class="help-section panel" id="help-quotes">
         <h2>💬 Quotes</h2>
         <p>Found a line worth keeping? On the book's page, press <span class="help-btn">＋ Add quote</span>,
@@ -3112,6 +4110,26 @@ function renderHelp() {
           <li>✋ <strong>Drag</strong> a spine to reorder it or move it to another shelf. Or click it to move it left or right,
             send it to another shelf, open its page, or take it off the shelf.</li>
           <li>🧭 A book's page tells you <strong>where it stands</strong>, under Copies.</li>
+        </ul>
+      </section>
+
+      <section class="help-section panel" id="help-writing">
+        <h2>🖋️ Writing: your own stories</h2>
+        <ul class="help-list">
+          <li>📄 Open the <strong>Writing</strong> tab and press <span class="help-btn">＋ New story</span>. Everything is
+            <mark>saved as you type</mark>.</li>
+          <li>🎨 Select some text to make it <strong>bold</strong>, <em>italic</em>, underlined or struck through, or to
+            <strong>highlight</strong> it in one of five colors. Press the same button again to take it off.</li>
+          <li>📚 <span class="help-btn">Chapter</span> and <span class="help-btn">Heading</span> make titles, and
+            <span class="help-btn">Go to…</span> jumps between them. Type <kbd>***</kbd> on its own line and press <kbd>Enter</kbd> for a scene break.</li>
+          <li>💬 Select some text and press <span class="help-btn">Comment</span> to leave a <mark>note beside it</mark>.
+            With nothing selected, the note is about the whole paragraph.</li>
+          <li>#️⃣ Every comment has its own number. Write <kbd>#12</kbd> in another comment to quote it.</li>
+          <li>🔗 Type <kbd>@</kbd> to mention an <strong>author, book, character or series</strong> of your library and pick it from the list.
+            To see only one kind, type it first: <kbd>@author:</kbd>. If you rename something later, its mentions follow.</li>
+          <li>☑️ Tick <strong>It's a TODO</strong> for things you still have to do, and <strong>Done</strong> once you did them.</li>
+          <li>👁️ <strong>Show comments</strong> has three positions: <span class="help-btn">None</span> to write in peace,
+            <span class="help-btn">Comments (No TODOs)</span> or <span class="help-btn">All</span>.</li>
         </ul>
       </section>
 
@@ -3183,9 +4201,9 @@ function renderHelp() {
         <h2>💾 Backups: keep your library safe</h2>
         <ul class="help-list">
           <li>📤 On the <strong>Backup</strong> tab, press <span class="help-btn">Download JSON</span>
-            to save <mark>your whole library in one file</mark>. Keep it somewhere safe, like a USB drive or cloud folder.</li>
-          <li>👥 Choose <strong>“Only &lt;name&gt;'s copies”</strong> to give someone just their part of a shared library.</li>
-          <li>📥 To restore, drop that file on the <strong>Import</strong> box. Books you already have are updated, nothing is duplicated.</li>
+            to save <mark>your whole library and your stories in one file</mark>. Keep it somewhere safe, like a USB drive or cloud folder.</li>
+          <li>👥 Choose <strong>“Only &lt;name&gt;'s copies”</strong> to give someone just their part of a shared library. Your stories are not in that file.</li>
+          <li>📥 To restore, drop that file on the <strong>Import</strong> box. Books you already have are updated, nothing is duplicated. A story is only replaced if the one in the file is newer.</li>
         </ul>
         <p class="help-callout warn">⚠️ <strong>Do this every now and then!</strong> If the computer breaks,
           a recent backup is <mark>the only way to get your library back</mark>.</p>
@@ -3199,6 +4217,8 @@ function renderHelp() {
         <ul class="help-list">
           <li>⌨️ Press <kbd>/</kbd> to jump straight to the search box.</li>
           <li>⌨️ Press <kbd>N</kbd> to add a new book.</li>
+          <li>⌨️ While writing: <kbd>Ctrl</kbd>+<kbd>B</kbd>, <kbd>I</kbd> or <kbd>U</kbd> for bold, italic and underline,
+            <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> to highlight, <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> to comment, and <kbd>Ctrl</kbd>+<kbd>Z</kbd> to undo.</li>
           <li>🌙 Prefer dark screens? The <strong>moon button</strong> at the top switches between light and dark.</li>
           <li>🚪 Done for the day? The <strong>door button</strong> next to it is <em>Save and Exit</em>: it stops Persephone and says goodbye. You can then close the tab.</li>
           <li>🏠 Click the <strong>Persephone</strong> logo at any time to go back to your library. That's where the library lives now: there is no separate Library tab.</li>
@@ -3222,7 +4242,7 @@ async function renderBackup() {
     <div class="backup-grid">
       <section class="panel">
         <h2>${icon("download")} Export</h2>
-        <p>Download everything as a JSON file: books, ratings, favorites, notes, tags, copies and reading days.</p>
+        <p>Download everything as a JSON file: books, ratings, favorites, notes, tags, characters, copies and reading days, plus your stories and their comments.</p>
         <div class="field">
           <label for="export-owner">Copies to include</label>
           <select id="export-owner">
@@ -3231,7 +4251,7 @@ async function renderBackup() {
           </select>
         </div>
         <div><a class="btn btn-primary" id="export-link" href="/api/export" download>${icon("download")} Download JSON</a></div>
-        <p class="hint">Keep it somewhere safe, like a USB drive or a cloud folder.</p>
+        <p class="hint">Keep it somewhere safe, like a USB drive or a cloud folder. With only one person's copies, it's meant to be given away, so your stories are left out.</p>
       </section>
       <section class="panel">
         <h2>${icon("upload")} Import</h2>
@@ -3389,6 +4409,11 @@ async function saveAndExit() {
     "Save and Exit",
   );
   if (!ok) return;
+  // A story is saved a moment after typing: don't stop before that.
+  await Promise.all([...state.unsaved.values()].map(saveStory));
+  const [lost] = state.unsaved.values();
+  if (lost && !(await confirmDialog(`Your last changes to “${lost.title || "Untitled story"}” could not be saved. Exit anyway and lose them?`, "Exit anyway"))) return;
+  state.unsaved.clear();
   // Get the logo now: once the server stops, nothing more can be loaded.
   let logo = null;
   try {
@@ -3405,6 +4430,7 @@ async function saveAndExit() {
   if (toastEl.matches(":popover-open")) toastEl.hidePopover();
   setTitle("Closed");
   document.body.classList.add("is-closed");
+  closeStory();
   view.dataset.view = "closed";
   view.innerHTML = `
     <div class="closed">
@@ -3466,6 +4492,12 @@ document.addEventListener("click", async (event) => {
   const deleteQuoteButton = target.closest("[data-delete-quote]");
   if (deleteQuoteButton) { deleteQuote(Number(deleteQuoteButton.dataset.deleteQuote)); return; }
 
+  const editCharacter = target.closest("[data-edit-character]");
+  if (editCharacter) { openCharacterDialog(state.book.characters.find((c) => c.id === Number(editCharacter.dataset.editCharacter))); return; }
+
+  const removeCharacterButton = target.closest("[data-remove-character]");
+  if (removeCharacterButton) { removeCharacter(Number(removeCharacterButton.dataset.removeCharacter)); return; }
+
   const editCopy = target.closest("[data-edit-copy]");
   if (editCopy) { openCopyDialog(state.book.copies.find((c) => c.id === Number(editCopy.dataset.editCopy))); return; }
 
@@ -3500,6 +4532,10 @@ document.addEventListener("click", async (event) => {
   else if (action === "edit-author") openAuthorDialog(state.authorPage.author);
   else if (action === "add-copy") openCopyDialog();
   else if (action === "add-quote") openQuoteDialog();
+  else if (action === "add-character") openCharacterDialog();
+  else if (action === "edit-character") openCharacterDialog(state.character);
+  else if (action === "new-story") newStory();
+  else if (action === "delete-story") deleteStory(state.writing);
   else if (action === "new-bookcase") openBookcaseDialog();
   else if (action === "clear-rating") patchBook({ rating: null }, "Rating cleared");
   else if (action === "delete-book") {
@@ -3519,6 +4555,7 @@ document.addEventListener("change", (event) => {
   if (dateInput) patchBook({ [dateInput.dataset.date]: dateInput.value || null }, "Date saved");
   if (event.target.id === "f-ownership") syncOwnedFields();
   if (event.target.id === "bc-shelves") syncShelvesHint();
+  if (event.target.name === "character") syncCharacterFields();
   if (event.target.name === "copy" && event.target.closest("#shelve-list")) syncShelveSubmit();
 });
 
@@ -3569,6 +4606,8 @@ $("#f-isbn").addEventListener("keydown", (e) => {
 bookForm.addEventListener("submit", submitBook);
 copyForm.addEventListener("submit", submitCopy);
 quoteForm.addEventListener("submit", submitQuote);
+characterForm.addEventListener("submit", submitCharacter);
+characterForm.elements.name.addEventListener("input", syncCharacterMatches);
 bookcaseForm.addEventListener("submit", submitBookcase);
 shelveForm.addEventListener("submit", submitShelve);
 
@@ -3577,6 +4616,19 @@ $("#theme-toggle").addEventListener("click", toggleTheme);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncThemeButton);
 // Another tab changed the theme (or cleared storage).
 window.addEventListener("storage", (e) => { if (e.key === THEME_KEY || e.key === null) applyStoredTheme(); });
+
+// Closing the tab: save right away, and ask to wait if something isn't saved yet.
+window.addEventListener("beforeunload", (event) => {
+  const composer = state.writing?.composer;
+  const halfWritten = composer && composer.area.value !== composer.area.defaultValue && composer.area.value.trim();
+  if (!state.unsaved.size && !halfWritten) return;
+  for (const w of state.unsaved.values()) saveStory(w);
+  event.preventDefault();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) for (const w of state.unsaved.values()) saveStory(w);
+});
+besideText.addEventListener("change", () => { if (state.writing) layoutComments(state.writing); });
 
 // Fires for back/forward and for links to a new #hash (pushState calls route() itself).
 window.addEventListener("popstate", route);

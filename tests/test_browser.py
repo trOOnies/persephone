@@ -107,13 +107,18 @@ def page(browser):
 
 def test_every_page_opens(server, page):
     book = server.api("/books", {"title": "Circe", "authors": ["Madeline Miller"], "copies": [{}]})
+    character = server.api(f"/books/{book['id']}/characters", {"name": "Hermes"})
+    story = server.api("/stories", {"title": "Six seeds"})
     author = server.api("/authors")[0]
     pages = {
         "/": "Library",
         f"/book/{book['id']}": "Circe",
         "/authors": "Authors",
         f"/author/{author['id']}": "Madeline Miller",
+        f"/character/{character['id']}": "Hermes",
+        f"/writing/{story['id']}": "Six seeds",
         "/shelves": "Shelves",
+        "/writing": "Writing",
         "/budget": "Budget",
         "/stats": "Stats",
         "/metrics": "Metrics",
@@ -123,13 +128,17 @@ def test_every_page_opens(server, page):
     for path, title in pages.items():
         page.goto(f"{server.url}/#{path}")
         page.reload(wait_until="networkidle")  # from scratch, so nothing of the last page is left
-        page.wait_for_selector("#view h1, #view .book-grid")
+        page.wait_for_selector("#view h1, #view .book-grid, #story-text")
         assert page.title().startswith(title), path
         text = page.inner_text("#view")
         assert "Something went wrong" not in text, path
         assert not re.search(r"\bmake (import|export|seed|covers)", text), (
             path
         )  # no terminal needed
+    page.goto(f"{server.url}/#/help")
+    page.click(".help-toc [href='#help-writing']")
+    assert "Help" in page.title()
+    assert page.evaluate("scrollY") > 0
 
 
 def test_changing_pages_quickly(server, page):
@@ -228,3 +237,172 @@ def test_metrics_calendar(server, page):
     page.keyboard.press("ArrowUp")
     assert "no pages" in page.inner_text(".calendar-readout")
     assert "Circe" in page.inner_text(".reading-now")
+
+
+def test_characters_of_a_book(server, page):
+    emma = server.api("/books", {"title": "Emma"})
+    other = server.api("/books", {"title": "Emma, continued"})
+    server.api(f"/books/{emma['id']}/characters", {"name": "Emma Woodhouse"})
+    page.goto(f"{server.url}/#/book/{other['id']}")
+    page.click("[data-action=add-character]")
+    page.fill("#ch-name", "emma w")
+    page.check("#character-matches label:has-text('In Emma') input")
+    page.click("#character-form button[type=submit]")
+    page.click(".character a")
+    page.wait_for_selector(".author-hero")
+    assert page.locator(".book-grid .card").count() == 2
+    assert len(server.api("/characters")) == 1
+
+    page.click(".back-link")
+    page.click("[data-remove-character]")
+    page.click("#confirm-ok")
+    page.wait_for_selector(".character", state="detached")
+    assert [b["title"] for b in server.api("/characters")[0]["books"]] == ["Emma, continued"]
+
+
+@pytest.fixture
+def story(server, page):
+    """A new story, open and ready to type."""
+    server.api("/books", {"title": "Emma", "authors": ["Jane Austen"], "series": "Works"})
+    page.goto(f"{server.url}/#/writing")
+    page.click("[data-action=new-story]")
+    page.fill("#story-title", "Six seeds")
+    page.keyboard.press("Enter")
+    return page
+
+
+def runs(server, page):
+    """The saved text, as (type, [(text, marks)]) blocks."""
+    page.wait_for_function("document.querySelector('#story-saved').textContent === 'Saved'")
+    return [
+        (
+            block["type"],
+            [(r["text"], {k: v for k, v in r.items() if v and k != "text"}) for r in block["runs"]],
+        )
+        for block in server.api("/stories/1")["content"]
+    ]
+
+
+def test_writing(server, story):
+    keyboard = story.keyboard
+    keyboard.type("One")
+    story.click("[data-tool=type][data-value=heading]")
+    keyboard.press("Enter")
+    keyboard.type("She ")
+    keyboard.press("Control+b")
+    keyboard.type("ate")
+    keyboard.press("Control+b")
+    keyboard.type(" six")
+    keyboard.press("Shift+Enter")
+    keyboard.type("seeds")
+    for _ in range(5):
+        keyboard.press("Shift+ArrowLeft")
+    story.click("[data-tool=highlight][data-value=pink]")
+    keyboard.press("End")
+    keyboard.type(".")  # after the highlight, not in it
+    keyboard.press("Enter")
+    keyboard.type("***")
+    keyboard.press("Enter")
+    text = [
+        ("heading", [("One", {})]),
+        (
+            "paragraph",
+            [
+                ("She ", {}),
+                ("ate", {"bold": True}),
+                (" six\n", {}),
+                ("seeds", {"highlight": "pink"}),
+                (".", {}),
+            ],
+        ),
+        ("break", []),
+        ("paragraph", []),
+    ]
+    assert runs(server, story) == text
+    assert story.inner_text("#story-words").startswith("5 words")
+
+    keyboard.press("Control+a")
+    keyboard.press("Delete")
+    assert runs(server, story)[0][1] == []
+    keyboard.press("Control+z")
+    assert runs(server, story) == text
+
+    # What was typed just before leaving is saved too.
+    keyboard.press("Control+End")
+    keyboard.type("The end")
+    story.click("[data-nav=writing]")
+    assert "7 words" in story.inner_text(".story-card")
+    story.click(".story-card")
+    assert story.inner_text("#story-text").strip().endswith("The end")
+
+
+def test_comments(server, story):
+    keyboard = story.keyboard
+    keyboard.type("Persephone ate")
+    keyboard.press("Control+Shift+ArrowLeft")
+    story.click("[data-tool=comment]")
+    keyboard.type("As in @jane")
+    story.wait_for_selector(".suggestions li")
+    keyboard.press("Enter")
+    keyboard.press("Control+Enter")
+    story.wait_for_selector(".comment .mention")
+    assert runs(server, story)[0][1] == [("Persephone ", {}), ("ate", {"comments": [1]})]
+
+    story.click("[data-comment-action=quote]")
+    keyboard.type("in @series:Works")
+    keyboard.press("Escape")  # typed whole, without picking it from the list
+    story.check(".comment-form [name=todo]")
+    story.click(".comment-form button[type=submit]")
+    todo = ".comment.is-todo:not(.comment-form)"
+    story.wait_for_selector(todo)
+    assert [c["text"] for c in server.api("/stories/1/comments")] == [
+        'As in @author:"Jane Austen"',
+        '#1 in @series:"Works"',
+    ]
+    assert runs(server, story)[0][1][1] == ("ate", {"comments": [1, 2]})
+
+    shown = {}
+    for name in ("none", "notes", "all"):
+        story.click(f"[data-comment-filter={name}]")
+        shown[name] = (story.locator(".comment").count(), story.locator(".anchor").count())
+    assert shown == {"none": (0, 0), "notes": (1, 1), "all": (2, 1)}
+
+    story.check(f"{todo} input")
+    story.wait_for_selector(".comment.is-done")
+    story.click(f"{todo} [data-quoted='1']")
+    story.wait_for_selector("[data-comment='1'].is-active")
+    story.click("[data-comment='1'] [data-comment-action=delete]")
+    story.click("#confirm-ok")
+    story.wait_for_selector("[data-comment='2'] .mention.is-missing")
+    assert runs(server, story)[0][1][1] == ("ate", {"comments": [2]})
+
+    story.click(".comment .mention:has-text('Works')")
+    story.wait_for_selector(".book-grid .card")
+    assert "series=Works" in story.url
+
+
+def test_two_tabs_with_the_same_story(server, story):
+    story.keyboard.type("Mine")
+    runs(server, story)
+    save = """text => fetch("/api/stories/1", {
+      method: "PATCH",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({content: [{runs: [{text}]}]}),
+    })"""
+    story.evaluate(save, "Theirs")
+    story.keyboard.type(" too")
+    story.click("[data-conflict=mine]")
+    assert runs(server, story) == [("paragraph", [("Mine too", {})])]
+    story.evaluate(save, "Theirs")
+    story.click("#story-text")
+    story.keyboard.type("!")
+    story.click("[data-conflict=other]")
+    story.wait_for_selector("#story-text:has-text('Theirs')")
+
+
+def test_top_bar_fits_at_every_width(server, page):
+    page.goto(f"{server.url}/#/stats")
+    page.wait_for_selector("#view h1")
+    for width in range(360, 1240, 20):
+        page.set_viewport_size({"width": width, "height": 800})
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width

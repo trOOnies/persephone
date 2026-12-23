@@ -11,16 +11,19 @@ from typing import Literal
 from sqlalchemy import Select, case, delete, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from persephone import mentions
 from persephone.models import (
     Author,
     Book,
     BookAuthor,
+    Character,
     Copy,
     PageLog,
     Publisher,
     Quote,
     Shelf,
     Tag,
+    book_characters,
     book_tags,
     utcnow,
 )
@@ -30,6 +33,9 @@ from persephone.schemas import (
     AuthorUpdate,
     BookCreate,
     BookUpdate,
+    CharacterCreate,
+    CharacterRecord,
+    CharacterUpdate,
     CopyCreate,
     CopyUpdate,
     Format,
@@ -97,6 +103,7 @@ def book_load_options():
     return (
         selectinload(Book.author_links).joinedload(BookAuthor.author),
         selectinload(Book.tags),
+        selectinload(Book.characters),
         selectinload(Book.copies).selectinload(Copy.shelf).joinedload(Shelf.bookcase),
     )
 
@@ -144,10 +151,12 @@ def set_tags(session: Session, book: Book, names: Sequence[str]) -> None:
 
 
 def prune_orphans(session: Session) -> None:
-    """Delete authors and tags that no book references any more."""
+    """Delete authors, tags and characters that no book references any more."""
     session.flush()
     session.execute(delete(Author).where(~Author.id.in_(select(BookAuthor.author_id).distinct())))
     session.execute(delete(Tag).where(~Tag.id.in_(select(book_tags.c.tag_id).distinct())))
+    in_a_book = select(book_characters.c.character_id).distinct()
+    session.execute(delete(Character).where(~Character.id.in_(in_a_book)))
 
 
 # ------------------------------------------------------------------ books ---
@@ -272,6 +281,11 @@ def create_book(
 
 
 def update_book(session: Session, book: Book, data: BookUpdate, default_owner: str = "Me") -> Book:
+    with mentions.kept_up_to_date(session):
+        return _update_book(session, book, data, default_owner)
+
+
+def _update_book(session: Session, book: Book, data: BookUpdate, default_owner: str) -> Book:
     changes = data.model_dump(exclude_unset=True)
     authors = changes.pop("authors", None)
     tags = changes.pop("tags", None)
@@ -499,6 +513,85 @@ def delete_quote(session: Session, quote: Quote) -> None:
     session.flush()
 
 
+# ------------------------------------------------------------- characters ---
+
+
+def list_characters(session: Session) -> list[Character]:
+    return list(
+        session.scalars(
+            select(Character)
+            .options(selectinload(Character.books))
+            .order_by(func.lower(Character.name), Character.id)
+        )
+    )
+
+
+def get_character(session: Session, character_id: int) -> Character:
+    character = session.get(Character, character_id)
+    if character is None:
+        raise NotFoundError(f"character {character_id} not found")
+    return character
+
+
+def _ensure_new_in(book: Book, name: str, character_id: int | None = None) -> None:
+    for other in book.characters:
+        if other.id != character_id and other.name.casefold() == name.casefold():
+            raise ConflictError(f"“{book.title}” already has a character called “{other.name}”")
+
+
+def add_character(session: Session, book: Book, data: CharacterCreate) -> Character:
+    """Add a character to a book: a new one, or one that is already in another book."""
+    if data.character_id is not None:
+        character = get_character(session, data.character_id)
+        _ensure_new_in(book, character.name)
+    else:
+        _ensure_new_in(book, data.name)
+        character = Character(name=data.name, description=data.description)
+    book.characters.append(character)
+    book.updated_at = utcnow()
+    session.flush()
+    return character
+
+
+def update_character(session: Session, character: Character, data: CharacterUpdate) -> Character:
+    """Change a character, in every book they appear in."""
+    changes = data.model_dump(exclude_unset=True)
+    if "name" in changes:
+        for book in character.books:
+            _ensure_new_in(book, changes["name"], character.id)
+    with mentions.kept_up_to_date(session):
+        for name, value in changes.items():
+            setattr(character, name, value)
+    session.flush()
+    return character
+
+
+def remove_character(session: Session, book: Book, character: Character) -> None:
+    """Take a character out of a book. Characters in no book are deleted."""
+    if character not in book.characters:
+        raise NotFoundError(f"character {character.id} is not in book {book.id}")
+    book.characters.remove(character)
+    book.updated_at = utcnow()
+    prune_orphans(session)
+
+
+def merge_character(
+    session: Session, data: CharacterRecord, books: Sequence[Book], *, overwrite: bool = False
+) -> None:
+    """Add a backup's character to its books, unless they already have it."""
+    if not books:
+        return
+    name = data.name.casefold()
+    known = [c for book in books for c in book.characters if c.name.casefold() == name]
+    character = known[0] if known else Character(name=data.name, description=data.description)
+    if data.description and (overwrite or not character.description):
+        character.description = data.description
+    for book in books:
+        if all(c.name.casefold() != name for c in book.characters):
+            book.characters.append(character)
+    session.flush()
+
+
 def _quote_key(text: str, page: int | None) -> tuple[str, int | None]:
     return " ".join(text.split()).casefold(), page
 
@@ -576,7 +669,8 @@ def update_author(session: Session, author: Author, data: AuthorUpdate) -> Autho
         )
         if other is not None:
             raise ConflictError(f"There is already an author called “{other.name}”")
-        author.name = name
+        with mentions.kept_up_to_date(session):
+            author.name = name
     born = changes.get("year_born", author.year_born)
     died = changes.get("year_deceased", author.year_deceased)
     if born is not None and died is not None and died < born:

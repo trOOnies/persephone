@@ -39,6 +39,7 @@
       <nav class="mainnav" aria-label="Sections">
         <a href="#/authors" data-nav="authors">Authors</a>
         <a href="#/shelves" data-nav="shelves">Shelves</a>
+        <a href="#/writing" data-nav="writing">Writing</a>
         <a href="#/budget" data-nav="budget">Budget</a>
         <a href="#/stats" data-nav="stats">Stats</a>
         <a href="#/metrics" data-nav="metrics">Metrics</a>
@@ -323,6 +324,38 @@
       <footer class="dialog-foot">
         <button type="button" class="btn btn-ghost" data-close>Cancel</button>
         <button type="submit" class="btn btn-primary">Save quote</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Add / edit a character -->
+  <dialog id="character-dialog" class="dialog dialog-sm" aria-labelledby="character-dialog-title">
+    <form id="character-form" method="dialog" novalidate>
+      <header class="dialog-head">
+        <h2 id="character-dialog-title">Add a character</h2>
+        <button type="button" class="btn btn-icon btn-ghost" data-close aria-label="Close">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </header>
+      <div class="dialog-body form-grid">
+        <div class="field span-2">
+          <label for="ch-name">Name <span class="req" aria-hidden="true">*</span></label>
+          <input id="ch-name" name="name" required maxlength="255" autocomplete="off">
+          <p class="hint" id="ch-rename-hint">Changes show in every book they appear in.</p>
+        </div>
+        <fieldset class="span-2" id="character-matches" hidden>
+          <legend>Is it one of these?</legend>
+          <div class="character-options"></div>
+        </fieldset>
+        <div class="field span-2">
+          <label for="ch-description">Description <span class="optional">(optional)</span></label>
+          <textarea id="ch-description" name="description" rows="3" placeholder="Who they are, what they want…"></textarea>
+        </div>
+        <p class="form-error span-2" role="alert" hidden></p>
+      </div>
+      <footer class="dialog-foot">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save character</button>
       </footer>
     </form>
   </dialog>

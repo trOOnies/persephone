@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import datetime as dt
 from enum import Enum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -82,6 +83,10 @@ def _clean_names(values: list[str]) -> list[str]:
             seen.add(name.casefold())
             result.append(name)
     return result
+
+
+def _strip_spaces(value: Any) -> Any:
+    return " ".join(value.split()) if isinstance(value, str) else value
 
 
 def _validate_rating(value: float | None) -> float | None:
@@ -191,6 +196,68 @@ class QuoteOut(QuoteCreate):
     id: int
     book_id: int
     created_at: dt.datetime
+
+
+# -------------------------------------------------------------- characters ---
+
+
+class CharacterCreate(BaseModel):
+    """A new character of a book, or (with ``character_id``) one from another book."""
+
+    character_id: int | None = Field(
+        default=None, description="An existing character; name and description are then ignored"
+    )
+    name: OptStr = Field(default=None, max_length=255)
+    description: OptStr = None
+
+    @field_validator("name")
+    @classmethod
+    def _spaces(cls, value: str | None) -> str | None:
+        return _strip_spaces(value)
+
+    @model_validator(mode="after")
+    def _check_name(self):
+        if self.character_id is None and not self.name:
+            raise ValueError("a character needs a name")
+        return self
+
+
+class CharacterUpdate(BaseModel):
+    """Partial update: only the fields that are sent are changed."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: OptStr = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _strip_name(cls, value: Any) -> Any:
+        return _strip_spaces(value)
+
+    @field_validator("name")
+    @classmethod
+    def _not_null(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("cannot be null")
+        return value
+
+
+class CharacterBrief(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    description: str | None
+
+
+class BookBrief(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+
+
+class CharacterOut(CharacterBrief):
+    books: list[BookBrief] = Field(description="The books they appear in")
 
 
 # ------------------------------------------------------------------- books ---
@@ -353,6 +420,7 @@ class BookOut(BaseModel):
     owned: bool
     wanted: bool
     copies: list[CopyOut]
+    characters: list[CharacterBrief]
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -411,10 +479,6 @@ class _AuthorFields(BaseModel):
     @classmethod
     def _languages(cls, value: list[str] | None) -> list[str] | None:
         return _clean_languages(value)
-
-
-def _strip_spaces(value: Any) -> Any:
-    return " ".join(value.split()) if isinstance(value, str) else value
 
 
 class AuthorDetails(_AuthorFields):
@@ -716,6 +780,212 @@ class BookcaseOut(BaseModel):
     id: int
     name: str
     shelves: list[ShelfOut]
+
+
+# ----------------------------------------------------------------- writing ---
+
+
+class BlockType(str, Enum):
+    PARAGRAPH = "paragraph"
+    HEADING = "heading"
+    SUBHEADING = "subheading"
+    QUOTE = "quote"
+    BREAK = "break"  # a scene break: no text
+
+
+class HighlightColor(str, Enum):
+    YELLOW = "yellow"
+    GREEN = "green"
+    BLUE = "blue"
+    PINK = "pink"
+    PURPLE = "purple"
+
+
+class Run(BaseModel):
+    """A stretch of text with the same formatting."""
+
+    text: str
+    bold: bool = False
+    italic: bool = False
+    underline: bool = False
+    strike: bool = False
+    highlight: HighlightColor | None = None
+    comments: list[int] = Field(
+        default_factory=list, description="Ids of the comments about this text"
+    )
+
+
+class Block(BaseModel):
+    """A paragraph, heading, quote or scene break of a story."""
+
+    type: BlockType = BlockType.PARAGRAPH
+    runs: list[Run] = Field(default_factory=list)
+
+
+Title = Annotated[str, BeforeValidator(_strip_spaces), Field(min_length=1, max_length=500)]
+
+
+class StoryCreate(BaseModel):
+    title: Title = "Untitled story"
+
+
+class StoryUpdate(BaseModel):
+    """Partial update: only the fields that are sent are changed."""
+
+    title: Title | None = None
+    content: list[Block] | None = None
+    revision: int | None = Field(
+        default=None,
+        description="The revision ``content`` was made from. If it is not the current one, the "
+        "text was saved somewhere else meanwhile and the answer is 409; leave it out to overwrite",
+    )
+
+    @field_validator("title", "content")
+    @classmethod
+    def _not_null(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("cannot be null")
+        return value
+
+
+class StorySummary(BaseModel):
+    id: int
+    title: str
+    words: int
+    comments: int = Field(description="Comments that are not TODOs")
+    todos: int
+    todos_done: int
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+
+class StoryOut(BaseModel):
+    id: int
+    title: str
+    content: list[Block]
+    revision: int
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+
+class StorySaved(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    revision: int
+    updated_at: dt.datetime
+
+
+class CommentCreate(BaseModel):
+    text: str = Field(
+        min_length=1,
+        max_length=10_000,
+        description='Can quote other comments (``#12``) and mention ``@author:"Jane Austen"``, '
+        "``@book:``, ``@series:`` or ``@character:``",
+    )
+    todo: bool = False
+    done: bool = Field(default=False, description="Only for a TODO")
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _strip_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+
+class CommentUpdate(BaseModel):
+    """Partial update: only the fields that are sent are changed."""
+
+    text: str | None = Field(default=None, min_length=1, max_length=10_000)
+    todo: bool | None = None
+    done: bool | None = None
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _strip_text(cls, value: Any) -> Any:
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("text", "todo", "done")
+    @classmethod
+    def _not_null(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("cannot be null")
+        return value
+
+
+class MentionKind(str, Enum):
+    AUTHOR = "author"
+    BOOK = "book"
+    CHARACTER = "character"
+    SERIES = "series"
+
+
+class MentionTarget(BaseModel):
+    """Something a comment can mention, as ``@kind:"name"``."""
+
+    kind: MentionKind
+    id: int = Field(description="For a series, the id of its first book")
+    name: str = Field(description="What to write; it tells apart books with the same title")
+    detail: str = Field(description="To recognize it: the author of a book, the books of a series")
+
+
+class CommentPart(BaseModel):
+    """A piece of a comment's text: plain text, a mention or a quoted comment."""
+
+    type: Literal["text", "mention", "comment"]
+    text: str = Field(description="The text, the mentioned name or ``#12``")
+    kind: MentionKind | None = None
+    id: int | None = Field(
+        default=None, description="What it points to; null if it is no longer there"
+    )
+    story_id: int | None = Field(default=None, description="Where the quoted comment is")
+    preview: str | None = Field(default=None, description="The quoted comment's text")
+
+
+class CommentOut(BaseModel):
+    id: int
+    story_id: int
+    text: str
+    todo: bool
+    done: bool
+    parts: list[CommentPart]
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+
+class CharacterRecord(BaseModel):
+    """A character in a backup."""
+
+    name: str = Field(min_length=1, max_length=255)
+    description: OptStr = None
+    books: list[int] = Field(description="Positions in the backup's list of books, from 0")
+
+
+def _naive_utc(value: dt.datetime) -> dt.datetime:
+    """Dates are stored in UTC, without a time zone."""
+    return value.astimezone(dt.timezone.utc).replace(tzinfo=None) if value.tzinfo else value
+
+
+UtcTime = Annotated[dt.datetime, AfterValidator(_naive_utc)]
+
+
+class CommentRecord(CommentCreate):
+    """A comment in a backup."""
+
+    id: int
+    created_at: UtcTime
+    updated_at: UtcTime
+
+
+class StoryRecord(BaseModel):
+    """A story in a backup."""
+
+    uid: str = Field(min_length=1, max_length=32)
+    title: Title
+    content: list[Block]
+    created_at: UtcTime
+    updated_at: UtcTime
+    comments: list[CommentRecord] = Field(default_factory=list)
 
 
 class ImportSummary(BaseModel):
