@@ -1,16 +1,23 @@
 """FastAPI application factory and development server entry point.
 
-Run it with ``python -m persephone.web [--reload] [--host H] [--port P] [--db PATH]``.
+Run it with ``python -m persephone.web [--reload] [--host H] [--port P] [--db PATH] [--open]``.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import mimetypes
 import os
+import socket
 import sys
-from collections.abc import AsyncIterator
+import threading
+import time
+import urllib.request
+import webbrowser
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from http.client import HTTPException
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -24,6 +31,8 @@ from persephone.config import LOCAL_HOSTS, Settings, get_settings
 from persephone.db import open_database, session_scope
 
 STATIC_DIR = Path(__file__).parent / "static"
+API_TITLE = "Persephone"  # also how a second start recognizes the one already running
+WAIT_FOR_SERVER_S = 60  # how long --open waits for the server before giving up
 
 # Windows takes these from its registry, where other programs may have changed them.
 # Browsers refuse to run app.js when it is served as plain text.
@@ -42,7 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         sessions.kw["bind"].dispose()  # close the database connections on the way out
 
     app = FastAPI(
-        title="Persephone",
+        title=API_TITLE,
         version=__version__,
         description="A personal library: books, copies, favorites and ratings.",
         lifespan=lifespan,
@@ -99,6 +108,57 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
+def local_host(host: str) -> str:
+    """The host to reach the app at from this computer, also when bound to every address."""
+    host = host.strip("[]")
+    return {"0.0.0.0": "127.0.0.1", "": "127.0.0.1", "::": "::1"}.get(host, host)
+
+
+def browser_url(host: str, port: int) -> str:
+    """The address to open the app at in a browser."""
+    host = local_host(host)
+    return f"http://{f'[{host}]' if ':' in host else host}:{port}"
+
+
+def answers(host: str, port: int) -> bool:
+    """Whether a program answers at this host and port."""
+    try:
+        with socket.create_connection((local_host(host), port), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def port_owner(host: str, port: int) -> str | None:
+    """Who answers there: None if nobody (the port is free), "persephone" or "other"."""
+    if not answers(host, port):
+        return None
+    try:
+        with urllib.request.urlopen(f"{browser_url(host, port)}/openapi.json", timeout=5) as res:
+            title = json.load(res).get("info", {}).get("title")
+    except (OSError, ValueError, AttributeError, HTTPException):
+        return "other"
+    return "persephone" if title == API_TITLE else "other"
+
+
+def open_when_up(
+    url: str, is_up: Callable[[], bool], timeout: float = WAIT_FOR_SERVER_S
+) -> threading.Thread:
+    """Open ``url`` in the browser once the server is up, from a thread: it runs meanwhile."""
+
+    def wait_and_open() -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if is_up():
+                webbrowser.open(url)
+                return
+            time.sleep(0.2)
+
+    thread = threading.Thread(target=wait_and_open, name="open-browser", daemon=True)
+    thread.start()
+    return thread
+
+
 def main(argv: list[str] | None = None) -> None:
     import uvicorn
 
@@ -107,7 +167,21 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--reload", action="store_true", help="restart on code changes")
     parser.add_argument("--db", help="SQLite file to use (default: local/persephone.db)")
+    parser.add_argument("--open", action="store_true", help="open Persephone in the browser")
     args = parser.parse_args(argv)
+
+    url = browser_url(args.host, args.port)
+    owner = port_owner(args.host, args.port)
+    if owner == "persephone":
+        print(f"Persephone is already running at {url}")
+        if args.open:
+            webbrowser.open(url)
+        return
+    if owner == "other":
+        raise SystemExit(
+            f"Persephone did not start: another program is using port {args.port}.\n"
+            f"Start Persephone on another one, e.g. with --port {args.port + 1}."
+        )
 
     if args.db:
         # Passed through the environment so that reloaded workers see it too.
@@ -115,6 +189,11 @@ def main(argv: list[str] | None = None) -> None:
         os.environ.pop("PERSEPHONE_DATABASE_URL", None)
     if args.host not in LOCAL_HOSTS and not os.environ.get("PERSEPHONE_HOSTS"):
         os.environ["PERSEPHONE_HOSTS"] = "*"  # opened to other computers on purpose
+    if args.open:
+        open_when_up(url, lambda: answers(args.host, args.port))
+    print(f"Persephone runs at {url} while this window is open.", flush=True)
+    print("The door button, at the top right of the app, stops it.", flush=True)
+
     if args.reload:
         # Save and Exit must stop the reloader, not just the worker it would wait on.
         os.environ[SUPERVISOR_PID_ENV] = str(os.getpid())

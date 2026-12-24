@@ -15,6 +15,37 @@ copy), what you have read, your ratings, favorites and notes.
 
 You need Git and Python 3.10 or newer. Everything runs on your own computer.
 
+### Windows
+
+No WSL, Docker or `make` needed.
+
+1. **Install Git and Python**, once (skip this if you have them). Open **PowerShell** and run:
+
+   ```powershell
+   winget install Git.Git Python.Python.3.13
+   ```
+
+2. **Get Persephone.** Close PowerShell and open it again. It starts in your user folder, a
+   good place for Persephone (avoid *Documents* if OneDrive syncs it). Run:
+
+   ```powershell
+   git clone https://github.com/trOOnies/persephone.git
+   ```
+
+3. **Start it.** In the new `persephone` folder, double-click **`Start Persephone.bat`**. The
+   first time it installs Persephone (a minute or so). Then Persephone opens in your browser.
+
+Leave the black window open while you use Persephone: the door button in the app (*Save and
+Exit*) stops it and closes the window.
+
+- **Next time**, just double-click `Start Persephone.bat`. For a shortcut on the desktop,
+  right-click it and pick *Send to* > *Desktop (create shortcut)*.
+- **To update**, close Persephone and double-click **`Update Persephone.bat`**.
+- **If another program uses its port**, `Start Persephone.bat` says so: start it from
+  PowerShell, in the `persephone` folder, with `& '.\Start Persephone.bat' --port 8001`.
+- **To look around with demo books**, run `.venv\Scripts\python -m persephone.seed` in the
+  `persephone` folder, after the first start.
+
 ### Linux (and WSL)
 
 ```bash
@@ -24,34 +55,18 @@ make seed        # optional: a dozen demo books
 make serve       # http://127.0.0.1:8000
 ```
 
-### Windows
+Or without `make`: `persephone` (options: `--open` to open it in the browser, `--reload`,
+`--host`, `--port`, `--db`).
 
-No WSL, Docker or `make` needed. Open **PowerShell** and install Git and Python
-(skip this if you have them):
+### Both on the same computer
 
-```powershell
-winget install Git.Git Python.Python.3.13
-```
+A copy on Windows and one in WSL each have **their own library**. To move it from one to the
+other, close both, then copy the `local` folder across (the database, covers and photos),
+replacing the one there. Don't make both use the same database file: SQLite can't share it
+safely between Windows and WSL.
 
-Close PowerShell, open it again (it starts in your user folder, a good place for
-this; avoid *Documents* if OneDrive syncs it) and set up Persephone:
-
-```powershell
-git clone https://github.com/trOOnies/persephone.git
-cd persephone
-py -m venv .venv
-.venv\Scripts\pip install -e .
-.venv\Scripts\persephone
-```
-
-Then open <http://127.0.0.1:8000> in your browser. Leave the PowerShell window
-open while you use it; the door button in the app (*Save and Exit*) stops it.
-
-- **Next time**, only this is needed: `cd persephone`, then `.venv\Scripts\persephone`.
-- **To update**, stop it and run `git pull`, then `.venv\Scripts\pip install -e .`.
-- **If it says the address is already in use**, Persephone is probably still
-  running: just open the link. If another program uses that port, start it with
-  `.venv\Scripts\persephone --port 8001` and open that port instead.
+Windows also sees what runs in WSL: if the WSL copy is already running on the same port,
+`Start Persephone.bat` opens that one. Use another port to run both at once.
 
 ### Your library
 
@@ -154,6 +169,10 @@ ISBNs are validated and stored as ISBN-13, so `0-441-17271-7` and
 | `make browsers` | Download Chromium and Firefox for the browser tests, once. On a bare Linux they may also need `sudo .venv/bin/playwright install-deps` |
 | `make lint` | Run ruff (`ruff format` is also used for formatting) |
 | `make build` | Build the sdist and wheel |
+
+GitHub Actions runs the tests and the linter on Linux and Windows, with Python 3.10 and 3.13
+(`.github/workflows/tests.yml`); the browser tests are skipped there. The `.bat` files are
+checked out with Windows line endings, which `cmd` needs, whatever the system (`.gitattributes`).
 
 Every command accepts `--db PATH` when run directly, e.g.
 `python -m persephone.importer info --db /tmp/test.db --owner Ana`.
