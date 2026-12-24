@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from persephone import web
+from persephone import db, web
 from persephone.config import Settings, sqlite_url
 from persephone.db import open_database
 from persephone.web import create_app
@@ -23,6 +23,22 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.setenv("PERSEPHONE_HOSTS", "")  # set, so that changes by web.main are undone
     # Nor look at what is really running on this computer's ports.
     monkeypatch.setattr(web, "port_owner", lambda host, port: None)
+
+
+@pytest.fixture(autouse=True)
+def _close_databases(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Close every database a test opens: Python 3.13 warns about those left open."""
+    engines = []
+
+    def make_engine(database_url: str):
+        engines.append(real_make_engine(database_url))
+        return engines[-1]
+
+    real_make_engine = db.make_engine
+    monkeypatch.setattr(db, "make_engine", make_engine)
+    yield
+    for engine in engines:
+        engine.dispose()
 
 
 @pytest.fixture
