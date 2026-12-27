@@ -141,6 +141,61 @@ def test_every_page_opens(server, page):
     assert page.evaluate("scrollY") > 0
 
 
+def test_language_filter(server, page):
+    server.api("/books", {"title": "Circe", "language": "English"})
+    server.api("/books", {"title": "Rayuela", "language": "Spanish"})
+    server.api("/books", {"title": "Beowulf"})
+    page.goto(server.url)
+    page.wait_for_selector("#filter-language option[value=Spanish]", state="attached")
+    assert page.locator(".card-link").count() == 3
+    page.select_option("#filter-language", "Spanish")
+    page.wait_for_function("document.querySelectorAll('.card-link').length === 1")
+    assert "Rayuela" in page.inner_text("#results")
+    assert "language=Spanish" in page.url
+    page.reload(wait_until="networkidle")  # the filter lives in the address
+    assert page.input_value("#filter-language") == "Spanish"
+    assert page.locator(".card-link").count() == 1
+    page.select_option("#filter-language", "")
+    page.wait_for_function("document.querySelectorAll('.card-link').length === 3")
+
+
+def test_filter_counts_follow_the_filters(server, page):
+    server.api(
+        "/books", {"title": "Circe", "language": "English", "tags": ["myth"], "copies": [{}]}
+    )
+    server.api("/books", {"title": "Emma", "language": "English", "favorite": True})
+    server.api("/books", {"title": "Rayuela", "language": "Spanish", "tags": ["novel"]})
+
+    def wait_for(menu, *options):
+        page.wait_for_function(
+            """([menu, options]) => JSON.stringify(
+              [...document.querySelectorAll(`#filter-${menu} option`)].slice(1).map((o) => o.text)
+            ) === JSON.stringify(options)""",
+            arg=[menu, options],
+        )
+
+    page.goto(server.url)
+    wait_for("language", "English (2)", "Spanish (1)")
+    wait_for("owner", "Me (1)")
+    page.click("[data-filter-fav]")
+    wait_for("language", "English (1)")
+    wait_for("tag")
+    # A change made on a cover counts too.
+    page.click("[data-own]")  # wanted
+    page.wait_for_selector("[data-ownership=wanted]")
+    page.click("[data-own]")  # owned
+    wait_for("owner", "Me (1)")
+    page.click("[data-filter-fav]")
+    wait_for("owner", "Me (2)")
+    page.select_option("#filter-language", "Spanish")
+    wait_for("language", "English (2)", "Spanish (1)")
+    wait_for("tag", "novel (1)")
+    # The chosen one stays in its menu when the other filters leave it without books.
+    page.fill("input[name=q]", "circe")
+    wait_for("language", "English (1)", "Spanish (0)")
+    assert page.input_value("#filter-language") == "Spanish"
+
+
 def test_changing_pages_quickly(server, page):
     book = server.api("/books", {"title": "Circe", "authors": ["Madeline Miller"]})
     page.goto(server.url)

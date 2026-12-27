@@ -542,7 +542,6 @@ async function renderLibrary(params) {
       view.dataset.view = "library";
       view.innerHTML = libraryShell();
       bindLibraryToolbar();
-      loadFacets();
       syncToolbar(params);
       fill();
     }, { bookId: fromBook }),
@@ -584,6 +583,8 @@ function libraryShell() {
         <button type="button" class="chip chip-fav" data-filter-fav>${icon("heart")} Favorites</button>
         <label class="visually-hidden" for="filter-owner">Owner</label>
         <select id="filter-owner" name="owner" class="select-compact"><option value="">Any owner</option></select>
+        <label class="visually-hidden" for="filter-language">Language</label>
+        <select id="filter-language" name="language" class="select-compact"><option value="">Any language</option></select>
         <label class="visually-hidden" for="filter-tag">Tag</label>
         <select id="filter-tag" name="tag" class="select-compact"><option value="">Any tag</option></select>
         <span id="author-filter"></span>
@@ -645,6 +646,7 @@ function bindLibraryToolbar() {
   $("#filter-sort", view).addEventListener("change", (e) => updateParams({ sort: e.target.value === DEFAULT_SORT ? null : e.target.value, order: null }));
   $("#filter-own", view).addEventListener("change", (e) => updateParams({ own: e.target.value }));
   $("#filter-owner", view).addEventListener("change", (e) => updateParams({ owner: e.target.value }));
+  $("#filter-language", view).addEventListener("change", (e) => updateParams({ language: e.target.value }));
   $("#filter-tag", view).addEventListener("change", (e) => updateParams({ tag: e.target.value }));
   for (const chip of $$("[data-status]", view)) {
     chip.addEventListener("click", () => updateParams({ status: chip.dataset.status }));
@@ -676,6 +678,7 @@ function syncToolbar(params) {
   $("#filter-sort", view).value = SORTS[params.get("sort")] ? params.get("sort") : DEFAULT_SORT;
   $("#filter-own", view).value = params.get("own") || "";
   setSelectValue($("#filter-owner", view), params.get("owner") || "");
+  setSelectValue($("#filter-language", view), params.get("language") || "");
   setSelectValue($("#filter-tag", view), params.get("tag") || "");
   for (const chip of $$("[data-status]", view)) {
     chip.setAttribute("aria-pressed", String(chip.dataset.status === (params.get("status") || "")));
@@ -696,20 +699,29 @@ function setSelectValue(select, value) {
   select.value = value;
 }
 
-async function loadFacets() {
-  try {
-    const [owners, tags] = await Promise.all([api("/owners"), api("/tags")]);
-    const params = currentParams();
-    fillSelect($("#filter-owner", view), "Any owner", owners, params.get("owner"));
-    fillSelect($("#filter-tag", view), "Any tag", tags, params.get("tag"));
-  } catch { /* the filters still work without the lists */ }
+// The filter menus' choices, counted with the other filters applied.
+function fetchFacets(params) {
+  const { sort, order, limit, offset, ...filters } = apiQuery(params, 0);
+  return api("/books/facets", { query: filters }).catch(() => null); // the filters still work without the lists
+}
+
+function fillFacets(facets, params) {
+  if (!facets) return;
+  fillSelect($("#filter-owner", view), "Any owner", facets.owners, params.get("owner"));
+  fillSelect($("#filter-language", view), "Any language", facets.languages, params.get("language"));
+  fillSelect($("#filter-tag", view), "Any tag", facets.tags, params.get("tag"));
 }
 
 function fillSelect(select, emptyLabel, items, selected) {
   if (!select) return;
+  // The address may spell the name in another case; with no books left it is not in the list.
+  const current = selected && (items.find((i) => i.name === selected)
+    || items.find((i) => i.name.toLowerCase() === selected.toLowerCase())
+    || { name: selected, count: 0 });
+  const shown = current && !items.includes(current) ? [...items, current] : items;
   select.innerHTML = `<option value="">${esc(emptyLabel)}</option>`
-    + items.map((i) => `<option value="${esc(i.name)}">${esc(i.name)} (${i.count})</option>`).join("");
-  setSelectValue(select, selected || "");
+    + shown.map((i) => `<option value="${esc(i.name)}">${esc(i.name)} (${i.count})</option>`).join("");
+  select.value = current ? current.name : "";
 }
 
 function apiQuery(params, offset) {
@@ -719,6 +731,7 @@ function apiQuery(params, offset) {
     q: params.get("q"),
     status: params.get("status"),
     owner: params.get("owner"),
+    language: params.get("language"),
     tag: params.get("tag"),
     author: params.get("author"),
     series: params.get("series"),
@@ -742,7 +755,10 @@ async function loadBooks(params, { paint = (fill) => fill() } = {}) {
   const token = ++loadToken;
   const page = pageNumber(params);
   const previous = state.library;
-  const result = await api("/books", { query: apiQuery(params, (page - 1) * PAGE_SIZE) });
+  const [result, facets] = await Promise.all([
+    api("/books", { query: apiQuery(params, (page - 1) * PAGE_SIZE) }),
+    fetchFacets(params),
+  ]);
   if (token !== loadToken) return; // a newer request superseded this one
   const pages = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
   if (page > pages) {
@@ -753,6 +769,7 @@ async function loadBooks(params, { paint = (fill) => fill() } = {}) {
   await paint(() => {
     state.library = { params: params.toString(), items: result.items, total: result.total, page, pages };
     renderResults();
+    fillFacets(facets, params);
   });
   const withoutPage = (query) => { const p = new URLSearchParams(query); p.delete("page"); return p.toString(); };
   const turnedPage = previous && previous.page !== page
@@ -794,7 +811,7 @@ function pagerHtml(params, page, pages) {
 }
 
 function hasFilters(params) {
-  return ["q", "status", "fav", "own", "owner", "tag", "author", "series"].some((k) => params.get(k));
+  return ["q", "status", "fav", "own", "owner", "language", "tag", "author", "series"].some((k) => params.get(k));
 }
 
 function renderResults() {
@@ -884,7 +901,11 @@ async function toggleBookFlag(button, id, changes, message) {
       // When the change takes the book out of the filtered list, refill the page.
       const params = currentParams();
       if (!matchesFilters(book, params)) await loadBooks(params);
-      else renderResults();
+      else {
+        renderResults();
+        const token = loadToken;
+        fetchFacets(params).then((facets) => { if (token === loadToken) fillFacets(facets, params); });
+      }
     } else renderBookDetail(book);
     toast(message(book));
   } catch (error) {
@@ -4139,7 +4160,7 @@ function renderHelp() {
           <li>🔤 The <strong>search box</strong> looks through titles, authors, series, publishers and ISBNs.</li>
           <li>🔢 Books are listed with your <strong>favorites first</strong>, then the ones you own, then the rest, each in A–Z order. Pick another order in the menu next to the search box.</li>
           <li>🎛️ Narrow the list by <strong>status</strong>, <strong>favorites</strong>, <strong>owned / wanted / lent out</strong>,
-            <strong>owner</strong> or <strong>tag</strong>.</li>
+            <strong>owner</strong>, <strong>language</strong> or <strong>tag</strong>.</li>
           <li>↕️ Change the <strong>order</strong>: title, author, rating, year, recently added…</li>
           <li>🖼️ Switch between <span class="help-btn">Covers</span> and <span class="help-btn">List</span> views.</li>
           <li>👤 Click a tag to see <mark>all its books</mark>, or an author's name to open their page.</li>

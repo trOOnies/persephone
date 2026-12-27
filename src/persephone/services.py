@@ -5,7 +5,7 @@ from __future__ import annotations
 import datetime as dt
 from collections import Counter
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from sqlalchemy import Select, case, delete, func, or_, select
@@ -32,6 +32,7 @@ from persephone.schemas import (
     AuthorOut,
     AuthorUpdate,
     BookCreate,
+    BookFacets,
     BookUpdate,
     CharacterCreate,
     CharacterRecord,
@@ -340,6 +341,7 @@ class BookFilters:
     series: str | None = None
     owner: str | None = None
     author: str | None = None
+    language: str | None = None
     tag: str | None = None
     min_rating: float | None = None
     lent: bool | None = None
@@ -352,6 +354,7 @@ def _books_by_author(condition) -> Select:
 
 
 def _apply_filters(query: Select, f: BookFilters) -> Select:
+    # SQLite lowercases both sides of a name: its lower() leaves non-ASCII letters (Álvaro) alone.
     if f.q:
         for term in f.q.split():
             like = f"%{term}%"
@@ -375,18 +378,20 @@ def _apply_filters(query: Select, f: BookFilters) -> Select:
     if f.wanted is not None:
         query = query.where(Book.wanted.is_(f.wanted))
     if f.series:
-        query = query.where(func.lower(Book.series) == f.series.lower())
+        query = query.where(func.lower(Book.series) == func.lower(f.series))
     if f.owner:
-        query = query.where(Book.copies.any(func.lower(Copy.owner) == f.owner.lower()))
+        query = query.where(Book.copies.any(func.lower(Copy.owner) == func.lower(f.owner)))
     if f.lent is not None:
         lent_copy = Book.copies.any(Copy.lent_to.is_not(None))
         query = query.where(lent_copy if f.lent else ~lent_copy)
     if f.author:
         query = query.where(
-            Book.id.in_(_books_by_author(func.lower(Author.name) == f.author.lower()))
+            Book.id.in_(_books_by_author(func.lower(Author.name) == func.lower(f.author)))
         )
+    if f.language:
+        query = query.where(func.lower(Book.language) == func.lower(f.language))
     if f.tag:
-        query = query.where(Book.tags.any(func.lower(Tag.name) == f.tag.lower()))
+        query = query.where(Book.tags.any(func.lower(Tag.name) == func.lower(f.tag)))
     if f.min_rating is not None:
         query = query.where(Book.rating >= f.min_rating)
     return query
@@ -442,6 +447,36 @@ def list_books(
         .offset(offset)
     )
     return list(session.scalars(query).unique()), total
+
+
+def book_facets(session: Session, filters: BookFilters | None = None) -> BookFacets:
+    """The owners, languages and tags to filter by, with how many books each would list.
+
+    Each list applies every filter but its own, so it also shows the other choices.
+    """
+    filters = filters or BookFilters()
+
+    def counts(name, book_id, others: BookFilters) -> list[NameCount]:
+        key = func.lower(name)
+        rows = session.execute(
+            select(func.min(name), func.count(book_id.distinct()))
+            .where(name.is_not(None), name != "")
+            .where(book_id.in_(_apply_filters(select(Book.id), others)))
+            .group_by(key)
+            .order_by(key)
+        )
+        return [NameCount(name=label, count=count) for label, count in rows]
+
+    tagged = (
+        select(Tag.name, book_tags.c.book_id)
+        .join(book_tags, book_tags.c.tag_id == Tag.id)
+        .subquery()
+    )
+    return BookFacets(
+        owners=counts(Copy.owner, Copy.book_id, replace(filters, owner=None)),
+        languages=counts(Book.language, Book.id, replace(filters, language=None)),
+        tags=counts(tagged.c.name, tagged.c.book_id, replace(filters, tag=None)),
+    )
 
 
 # ----------------------------------------------------------------- copies ---

@@ -80,10 +80,11 @@ are at <http://127.0.0.1:8000/docs>.
 ## Features
 
 - **Library** with cover grid or list layout, search (title, author, series,
-  publisher, ISBN), filters (status, owned / wishlist / lent out, owner, tag,
-  author) and sorting. By default favorites come first, then owned books, then
+  publisher, ISBN), filters (status, owned / wishlist / lent out, owner,
+  language, tag, author) and sorting. By default favorites come first, then owned books, then
   the rest, each group A-Z (`sort=shelf`); title, author, added, rating, year
   and finished are also available. The
+  owner, language and tag menus count the books that match the other filters. The
   filters live in the URL, so back/forward and bookmarks work. 50 books per
   page (10 columns x 5 rows on a full-width 1920px window, 5 columns at half
   width), with the same pager above and below the books.
@@ -307,8 +308,9 @@ tests/            pytest suite
 
 ### API overview
 
-`GET/POST /api/books` (filters: `q status favorite owned owner author tag lent
+`GET/POST /api/books` (filters: `q status favorite owned owner author language tag lent
 min_rating`, `sort`, `order`, `limit`, `offset`) ·
+`GET /api/books/facets` (owners, languages and tags with their counts, same filters) ·
 `GET/PATCH/DELETE /api/books/{id}` · `POST /api/books/{id}/copies` ·
 `PATCH/DELETE /api/copies/{id}` · `POST /api/books/{id}/characters` ·
 `DELETE /api/books/{id}/characters/{id}` · `GET /api/characters` · `GET/PATCH /api/characters/{id}` ·

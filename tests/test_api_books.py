@@ -148,6 +148,7 @@ def library(add_book):
         "Circe",
         authors=["Madeline Miller"],
         series="Greek retellings",
+        language="English",
         tags=["mythology"],
         status="read",
         rating=4.5,
@@ -222,6 +223,8 @@ def test_shelf_sort_puts_favorites_then_owned_first(client, library, add_book):
         ({"lent": True}, ["Circe"]),
         ({"lent": False}, ["Anonymous Ballads", "Dune", "Metamorphoses"]),
         ({"author": "OVID"}, ["Metamorphoses"]),
+        ({"language": "ENGLISH"}, ["Circe"]),
+        ({"language": "Eng"}, []),  # the whole name, not a part of it
         ({"tag": "Mythology"}, ["Circe", "Metamorphoses"]),
         ({"min_rating": 4.5}, ["Circe", "Metamorphoses"]),
         ({"status": "read", "tag": "poetry"}, ["Metamorphoses"]),

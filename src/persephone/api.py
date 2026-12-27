@@ -48,6 +48,7 @@ from persephone.schemas import (
     BookcaseOut,
     BookcaseUpdate,
     BookCreate,
+    BookFacets,
     BookOut,
     BookPage,
     BookUpdate,
@@ -189,9 +190,7 @@ def app_config(settings: SettingsDep) -> AppConfig:
 # ----------------------------------------------------------------- books ---
 
 
-@router.get("/books", response_model=BookPage, tags=["books"])
-def list_books(
-    session: SessionDep,
+def book_filters(
     q: str | None = None,
     status: Status | None = None,
     favorite: bool | None = None,
@@ -200,15 +199,12 @@ def list_books(
     series: Annotated[str | None, Query(description="Exact series name, any case")] = None,
     owner: str | None = None,
     author: str | None = None,
+    language: Annotated[str | None, Query(description="Exact language, any case")] = None,
     tag: str | None = None,
     lent: bool | None = None,
     min_rating: Annotated[float | None, Query(ge=0, le=5)] = None,
-    sort: Annotated[str, Query(pattern="^(" + "|".join(services.SORT_KEYS) + ")$")] = "title",
-    order: Annotated[str, Query(pattern="^(asc|desc)$")] = "asc",
-    limit: Annotated[int, Query(ge=1, le=500)] = 60,
-    offset: Annotated[int, Query(ge=0)] = 0,
-) -> BookPage:
-    filters = services.BookFilters(
+) -> services.BookFilters:
+    return services.BookFilters(
         q=q,
         status=status,
         favorite=favorite,
@@ -217,10 +213,25 @@ def list_books(
         series=series,
         owner=owner,
         author=author,
+        language=language,
         tag=tag,
         min_rating=min_rating,
         lent=lent,
     )
+
+
+FiltersDep = Annotated[services.BookFilters, Depends(book_filters)]
+
+
+@router.get("/books", response_model=BookPage, tags=["books"])
+def list_books(
+    session: SessionDep,
+    filters: FiltersDep,
+    sort: Annotated[str, Query(pattern="^(" + "|".join(services.SORT_KEYS) + ")$")] = "title",
+    order: Annotated[str, Query(pattern="^(asc|desc)$")] = "asc",
+    limit: Annotated[int, Query(ge=1, le=500)] = 60,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> BookPage:
     books, total = services.list_books(
         session, filters, sort=sort, descending=order == "desc", limit=limit, offset=offset
     )
@@ -248,6 +259,12 @@ def create_book(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _save_covers_later(request, background, session, [book.id])
     return _book_out(session, book.id)
+
+
+@router.get("/books/facets", response_model=BookFacets, tags=["books"])
+def book_facets(session: SessionDep, filters: FiltersDep) -> BookFacets:
+    """The library's filter menus: takes the same filters as ``/books``."""
+    return services.book_facets(session, filters)
 
 
 @router.get("/books/{book_id}", response_model=BookOut, tags=["books"])

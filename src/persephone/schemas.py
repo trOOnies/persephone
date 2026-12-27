@@ -440,6 +440,14 @@ class NameCount(BaseModel):
     count: int
 
 
+class BookFacets(BaseModel):
+    """The choices of the library's filter menus, with how many books each would list."""
+
+    owners: list[NameCount]
+    languages: list[NameCount]
+    tags: list[NameCount]
+
+
 Year = Annotated[int | None, Field(default=None, ge=-3000, le=3000)]
 
 

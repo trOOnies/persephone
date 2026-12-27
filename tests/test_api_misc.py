@@ -66,6 +66,44 @@ def test_facets(client, add_book):
     ]
 
 
+def test_book_facets(client, add_book):
+    def facets(**filters):
+        found = client.get("/api/books/facets", params=filters).json()
+        return {kind: {i["name"]: i["count"] for i in items} for kind, items in found.items()}
+
+    assert facets() == {"owners": {}, "languages": {}, "tags": {}}
+    add_book(
+        "A", language="english", tags=["myth"], copies=[{"owner": "Álvaro"}, {"owner": "Álvaro"}]
+    )
+    add_book("B", language="English", tags=["myth", "poetry"], status="read", copies=[{}])
+    add_book("C", language="Čeština", tags=["Épica"], favorite=True)
+    add_book("D")
+    everything = facets()
+    assert everything == {
+        "owners": {"Me": 1, "Álvaro": 1},  # books, not copies
+        "languages": {"English": 2, "Čeština": 1},  # any case
+        "tags": {"myth": 2, "poetry": 1, "Épica": 1},
+    }
+    # Each choice lists as many books as it says, accents included.
+    for kind, choices in everything.items():
+        for name, count in choices.items():
+            books = client.get("/api/books", params={kind.removesuffix("s"): name}).json()
+            assert books["total"] == count, name
+
+    assert facets(status="read") == {
+        "owners": {"Me": 1},
+        "languages": {"English": 1},
+        "tags": {"myth": 1, "poetry": 1},
+    }
+    # A menu does not narrow itself, only the others.
+    assert facets(language="Čeština") == {
+        "owners": {},
+        "languages": {"English": 2, "Čeština": 1},
+        "tags": {"Épica": 1},
+    }
+    assert facets(q="nothing-like-this") == {"owners": {}, "languages": {}, "tags": {}}
+
+
 def test_authors_and_tags_are_shared_case_insensitively(client, add_book):
     add_book("A", authors=["Homer"], tags=["Myth"])
     book = add_book("B", authors=["HOMER"], tags=["myth"])
