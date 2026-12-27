@@ -886,6 +886,22 @@ def find_existing(
     return None
 
 
+def _copy_key(owner: str, fmt: str, location: str | None) -> tuple[str, str, str]:
+    """Copies of a book with the same key are taken for the same one when merging."""
+    return owner.casefold(), fmt, (location or "").casefold()
+
+
+def matching_copies(book: Book, copies: Iterable[CopyCreate], default_owner: str) -> list[Copy]:
+    """The stored copies that ``merge_book`` took ``copies`` for, or created from them."""
+    stored: dict[tuple[str, str, str], list[Copy]] = {}
+    for copy in book.copies:
+        stored.setdefault(_copy_key(copy.owner, copy.format, copy.location), []).append(copy)
+    return [
+        stored[_copy_key(copy.owner or default_owner, _value(copy.format), copy.location)].pop(0)
+        for copy in copies
+    ]
+
+
 def merge_book(
     session: Session,
     book: Book,
@@ -946,9 +962,6 @@ def merge_book(
         if data.wanted and not book.wanted:
             assign("wanted", True)
 
-    def copy_key(owner: str, fmt: str, location: str | None) -> tuple[str, str, str]:
-        return owner.casefold(), fmt, (location or "").casefold()
-
     known_quotes = {_quote_key(q.text, q.page) for q in book.quotes}
     for quote in data.quotes:
         key = _quote_key(quote.text, quote.page)
@@ -960,9 +973,9 @@ def merge_book(
     if merge_page_log(book, data.page_log, overwrite=overwrite_personal):
         changed = True
 
-    have = Counter(copy_key(c.owner, c.format, c.location) for c in book.copies)
+    have = Counter(_copy_key(c.owner, c.format, c.location) for c in book.copies)
     for copy in data.copies:
-        key = copy_key(copy.owner or default_owner, _value(copy.format), copy.location)
+        key = _copy_key(copy.owner or default_owner, _value(copy.format), copy.location)
         if have[key] > 0:
             have[key] -= 1
         else:

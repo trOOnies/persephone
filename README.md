@@ -109,7 +109,7 @@ are at <http://127.0.0.1:8000/docs>.
   order they first came out) and their photo, nationality, languages, gender,
   years of birth and death, age (now, or at death) and description. Photos are
   uploaded from the page, must be square and are shown as circles; they are
-  kept in `local/photos/` and are not part of backups. Their genres are the most used tags of their books.
+  kept in `local/photos/`, and backups include them. Their genres are the most used tags of their books.
 - **Ownership:** any number of copies per book, each with an owner, a kind
   (Physical, PDF, EPUB or Online; older formats like `hardcover` or `ebook` are
   still accepted and converted), location, acquisition date,
@@ -119,8 +119,7 @@ are at <http://127.0.0.1:8000/docs>.
   turns and slides in to show its spine: a centered sliver of its cover, or its
   generated colors without one, wider for longer books. Drag spines to reorder
   or move them, or click one to move it, open the book or take it off. Fewer
-  shelves move the books on the removed ones onto the new bottom shelf. The
-  arrangement is not part of the JSON backup (yet).
+  shelves move the books on the removed ones onto the new bottom shelf.
 - **Budget** tab: an active cart of books with a price, an optional discount
   per book and optional shipping per cart, plus a cart history. Carts can be
   saved (their books go to the wishlist), reopened for editing, bought (their
@@ -251,9 +250,10 @@ you made in the app are kept. Copies are created for `--owner` (default:
 ### Backups (`make export-data` / `make import-data`)
 
 The export is a complete JSON snapshot: book details, status, rating, favorite,
-dates, review, tags, characters, copies, quotes and the pages read each day, plus author and publisher details and your stories with their comments. With `OWNER=name` only that person's copies are
-included (all books are still exported, but not your stories) and the file is labelled with their
-name, which is useful for handing over "your" part of a shared library.
+dates, review, tags, characters, copies, quotes and the pages read each day, plus author and
+publisher details, author photos, your shelves, your carts and your stories with their comments.
+With `OWNER=name` only that person's copies are included (all books are still exported, but not
+your stories, shelves or carts) and the file is labelled with their name, which is useful for handing over "your" part of a shared library.
 
 Restoring merges into the current library. Matching books take the file's
 personal data (status, rating, favorite, dates, review), have missing details
@@ -261,7 +261,10 @@ filled in, gain the file's tags and get any missing copies. Unknown books are
 created. The pages read on a day are replaced by the file's, never added up, and
 days that are not in the file are kept. A story that is already there is only
 replaced, comments included, by a newer version of it; a restored comment gets a
-new number if another one has its own, and so do the quotes of it. Backups can also be downloaded and restored from the *Backup* page.
+new number if another one has its own, and so do the quotes of it. Carts work like stories, except
+that the file's active cart is left out while you have one with books. The copies on the file's
+shelves go back to their places, before any others there, and photos replace the ones you have.
+Backups can also be downloaded and restored from the *Backup* page.
 The export keeps each book's cover link but not the image files: copy
 `local/covers/` along with it, or run `make covers` after restoring.
 

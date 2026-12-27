@@ -7,7 +7,7 @@ left-to-right order kept in ``Copy.shelf_position``.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -17,7 +17,9 @@ from persephone.schemas import (
     MAX_BOOKCASES,
     BookcaseCreate,
     BookcaseOut,
+    BookcaseRecord,
     BookcaseUpdate,
+    ImportSummary,
     ShelfOut,
     ShelvedCopy,
 )
@@ -146,6 +148,7 @@ def place_copies(
     at = len(staying) if position is None else min(position, len(staying))
     _renumber(shelf, [*staying[:at], *copies, *staying[at:]])
     session.flush()
+    session.expire(shelf, ["copies"])  # moved copies were added at its end: read them in order
 
 
 def available_copies(session: Session) -> list[Copy]:
@@ -191,3 +194,83 @@ def bookcase_out(bookcase: Bookcase) -> BookcaseOut:
             for shelf in bookcase.shelves
         ],
     )
+
+
+# ------------------------------------------------------------------ backups --
+
+
+def export_bookcases(session: Session, places: Mapping[int, tuple[int, int]]) -> list[dict]:
+    """The libraries for a backup. ``places`` says where in it each copy is, by its id."""
+    return [
+        {
+            "name": bookcase.name,
+            "created_at": bookcase.created_at.isoformat(),
+            "shelves": [[list(places[c.id]) for c in shelf.copies] for shelf in bookcase.shelves],
+        }
+        for bookcase in list_bookcases(session)
+    ]
+
+
+def _find_bookcases(session: Session, records: Sequence[BookcaseRecord]) -> dict[int, Bookcase]:
+    """The stored library of each record, by its index: created at the same time (it may have
+    been renamed since) or else with the same name."""
+    left = list_bookcases(session)
+    found: dict[int, Bookcase] = {}
+    for same in (
+        lambda bookcase, record: bookcase.created_at == record.created_at,
+        lambda bookcase, record: bookcase.name.casefold() == record.name.casefold(),
+    ):
+        for index, record in enumerate(records):
+            if index in found:
+                continue
+            match = next((bookcase for bookcase in left if same(bookcase, record)), None)
+            if match is not None:
+                found[index] = match
+                left.remove(match)
+    return found
+
+
+def import_bookcases(
+    session: Session,
+    records: Sequence[BookcaseRecord],
+    copies: Mapping[tuple[int, int], Copy],
+    summary: ImportSummary,
+    *,
+    overwrite: bool = True,
+) -> None:
+    """Restore libraries from a backup, counting them in ``summary``.
+
+    The backup's copies go where they were, before any others on the same shelf; those it
+    doesn't have on a shelf stay where they are. Unless ``overwrite`` is set, only the copies
+    that are on no shelf are placed.
+    """
+    found = _find_bookcases(session, records)
+    for index, record in enumerate(records):
+        bookcase = found.get(index)
+        result = "unchanged"
+        if bookcase is None:
+            data = BookcaseCreate(name=record.name, shelves=len(record.shelves))
+            try:
+                bookcase = create_bookcase(session, data)
+            except ConflictError as exc:
+                summary.errors.append(f"library “{record.name}”: {exc}")
+                continue
+            bookcase.created_at = record.created_at
+            result = "created"
+        elif len(record.shelves) > len(bookcase.shelves):
+            update_bookcase(session, bookcase, BookcaseUpdate(shelves=len(record.shelves)))
+            result = "updated"
+        if overwrite and bookcase.name != record.name:
+            bookcase.name = record.name
+            result = "updated"
+        for shelf, places in zip(bookcase.shelves, record.shelves, strict=False):
+            placed = [copies[at] for at in dict.fromkeys(places) if at in copies]
+            placed = [c for c in placed if c.format in PHYSICAL_FORMATS]
+            if not overwrite:
+                placed = [c for c in placed if c.shelf is None]
+            if placed and list(shelf.copies[: len(placed)]) != placed:
+                ids = [copy.id for copy in placed]
+                place_copies(session, shelf, ids, position=0 if overwrite else None)
+                result = "updated" if result == "unchanged" else result
+        setattr(summary, result, getattr(summary, result) + 1)
+    session.flush()

@@ -996,6 +996,49 @@ class StoryRecord(BaseModel):
     comments: list[CommentRecord] = Field(default_factory=list)
 
 
+class BookcaseRecord(BaseModel):
+    """A physical library in a backup, with the copies on each of its shelves."""
+
+    name: str = Field(min_length=1, max_length=100)
+    created_at: UtcTime
+    shelves: list[list[tuple[int, int]]] = Field(
+        min_length=1,
+        max_length=MAX_SHELVES,
+        description="Each copy as its book's position in the backup and its own in the book's "
+        "copies, from 0",
+    )
+
+
+Cents = Annotated[int, Field(ge=0, le=100_000_000)]
+
+
+class CartItemRecord(BaseModel):
+    """A book in a cart of a backup."""
+
+    book: int = Field(description="Position in the backup's list of books, from 0")
+    price_cents: Cents
+    discount_cents: Cents = 0
+
+    @model_validator(mode="after")
+    def _check_discount(self):
+        if self.discount_cents > self.price_cents:
+            raise ValueError("the discount cannot be more than the price")
+        return self
+
+
+class CartRecord(BaseModel):
+    """A cart in a backup."""
+
+    id: int = Field(ge=1, le=2**31 - 1)
+    status: CartStatus
+    shipping_cents: Cents = 0
+    created_at: UtcTime
+    updated_at: UtcTime
+    saved_at: UtcTime | None = None
+    bought_on: dt.date | None = None
+    items: list[CartItemRecord] = Field(default_factory=list)
+
+
 class ImportSummary(BaseModel):
     created: int = 0
     updated: int = 0

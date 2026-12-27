@@ -94,17 +94,24 @@ def check(data: bytes, content_type: str = "") -> str:
     return extension
 
 
-def save(author: Author, data: bytes, folder: Path, content_type: str = "") -> None:
-    """Store ``data`` as the author's photo, replacing the old one."""
+def store(author: Author, data: bytes, folder: Path, content_type: str = "") -> None:
+    """Make ``data`` the author's photo, leaving the file of the old one until the next start
+    (see ``remove_unused``): the change may still be undone, e.g. if an import fails."""
     extension = check(data, content_type)
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{author.id}-{hashlib.sha256(data).hexdigest()[:16]}{extension}"
     partial = folder / f".{name}.part"
     partial.write_bytes(data)
     os.replace(partial, folder / name)
-    if author.photo_file and author.photo_file != name:
-        (folder / author.photo_file).unlink(missing_ok=True)
     author.photo_file = name
+
+
+def save(author: Author, data: bytes, folder: Path, content_type: str = "") -> None:
+    """Store ``data`` as the author's photo, replacing the old one."""
+    old = author.photo_file
+    store(author, data, folder, content_type)
+    if old and old != author.photo_file:
+        (folder / old).unlink(missing_ok=True)
 
 
 def remove(author: Author, folder: Path) -> None:

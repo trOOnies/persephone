@@ -825,8 +825,10 @@ def download_covers(
 
 
 @router.get("/export", tags=["backup"])
-def export_data(session: SessionDep, owner: str | None = None) -> JSONResponse:
-    payload = userdata.export_data(session, owner=owner)
+def export_data(
+    session: SessionDep, settings: SettingsDep, owner: str | None = None
+) -> JSONResponse:
+    payload = userdata.export_data(session, owner=owner, photos_dir=settings.photos_dir)
     filename = userdata.default_filename(owner, dt.date.today())
     return JSONResponse(
         payload, headers={"Content-Disposition": f'attachment; filename="{filename}"'}
@@ -843,7 +845,12 @@ def import_data(
 ) -> ImportSummary:
     """Restore a file made by ``/api/export`` (or ``make export-data``)."""
     try:
-        summary = userdata.import_data(session, payload, default_owner=settings.default_owner)
+        summary = userdata.import_data(
+            session,
+            payload,
+            default_owner=settings.default_owner,
+            photos_dir=settings.photos_dir,
+        )
     except userdata.FormatError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     _save_covers_later(request, background, session)

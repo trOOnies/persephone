@@ -4222,9 +4222,9 @@ function renderHelp() {
         <h2>💾 Backups: keep your library safe</h2>
         <ul class="help-list">
           <li>📤 On the <strong>Backup</strong> tab, press <span class="help-btn">Download JSON</span>
-            to save <mark>your whole library and your stories in one file</mark>. Keep it somewhere safe, like a USB drive or cloud folder.</li>
-          <li>👥 Choose <strong>“Only &lt;name&gt;'s copies”</strong> to give someone just their part of a shared library. Your stories are not in that file.</li>
-          <li>📥 To restore, drop that file on the <strong>Import</strong> box. Books you already have are updated, nothing is duplicated. A story is only replaced if the one in the file is newer.</li>
+            to save <mark>your whole library, shelves, carts and stories in one file</mark>. Keep it somewhere safe, like a USB drive or cloud folder.</li>
+          <li>👥 Choose <strong>“Only &lt;name&gt;'s copies”</strong> to give someone just their part of a shared library. Your stories, shelves and carts are not in that file.</li>
+          <li>📥 To restore, drop that file on the <strong>Import</strong> box. Books you already have are updated, nothing is duplicated. A story or a cart is only replaced if the one in the file is newer.</li>
         </ul>
         <p class="help-callout warn">⚠️ <strong>Do this every now and then!</strong> If the computer breaks,
           a recent backup is <mark>the only way to get your library back</mark>.</p>
@@ -4263,7 +4263,7 @@ async function renderBackup() {
     <div class="backup-grid">
       <section class="panel">
         <h2>${icon("download")} Export</h2>
-        <p>Download everything as a JSON file: books, ratings, favorites, notes, tags, characters, copies and reading days, plus your stories and their comments.</p>
+        <p>Download everything as a JSON file: books, ratings, favorites, notes, tags, characters, copies, reading days and author photos, plus your shelves, your carts, and your stories with their comments.</p>
         <div class="field">
           <label for="export-owner">Copies to include</label>
           <select id="export-owner">
@@ -4272,7 +4272,7 @@ async function renderBackup() {
           </select>
         </div>
         <div><a class="btn btn-primary" id="export-link" href="/api/export" download>${icon("download")} Download JSON</a></div>
-        <p class="hint">Keep it somewhere safe, like a USB drive or a cloud folder. With only one person's copies, it's meant to be given away, so your stories are left out.</p>
+        <p class="hint">Keep it somewhere safe, like a USB drive or a cloud folder. With only one person's copies, it's meant to be given away, so your stories, shelves and carts are left out.</p>
       </section>
       <section class="panel">
         <h2>${icon("upload")} Import</h2>

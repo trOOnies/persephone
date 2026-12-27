@@ -2,20 +2,22 @@
 
 The export holds everything Persephone knows about each book (catalog details,
 status, rating, favorite, review, tags, characters, copies, quotes and the pages
-read each day) and your own stories with their comments, so it can rebuild a
-library from scratch or be merged into an existing one.
+read each day), the authors with their photos, your shelves and carts, and your
+own stories with their comments, so it can rebuild a library from scratch or be
+merged into an existing one. Only the images of the covers are left out.
 
     python -m persephone.userdata export [--owner NAME] [--output FILE]
     python -m persephone.userdata import FILE
 
 With ``--owner`` only that person's copies are written, and the file is
 labelled with their name: handy to hand over "your" part of a shared library.
-Your stories are private, so that file leaves them out.
+Your stories, shelves and carts are yours, so that file leaves them out.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import datetime as dt
 import json
 import re
@@ -28,14 +30,16 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from persephone import __version__, services, stories
+from persephone import __version__, budget, photos, services, shelves, stories
 from persephone.cli import add_common_arguments, open_from_args
 from persephone.db import session_scope
-from persephone.models import Author, Book, BookAuthor, Publisher
+from persephone.models import Author, Book, BookAuthor, Copy, Publisher
 from persephone.schemas import (
     AuthorDetails,
+    BookcaseRecord,
     BookCreate,
     BookOut,
+    CartRecord,
     CharacterRecord,
     ImportSummary,
     PublisherDetails,
@@ -101,7 +105,10 @@ def book_record(book: Book, owner: str | None = None) -> dict[str, Any]:
     return record
 
 
-def export_data(session: Session, owner: str | None = None) -> dict[str, Any]:
+def export_data(
+    session: Session, owner: str | None = None, *, photos_dir: Path | None = None
+) -> dict[str, Any]:
+    """The backup, with the author photos in ``photos_dir`` if it is given."""
     owner = owner.strip() if owner and owner.strip() else None
     books = session.scalars(
         select(Book)
@@ -118,12 +125,17 @@ def export_data(session: Session, owner: str | None = None) -> dict[str, Any]:
         "exported_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "owner": owner,
         "books": [book_record(book, owner) for book in books],
-        "authors": author_records(session),
+        "authors": author_records(session, photos_dir),
         "publishers": publisher_records(session),
         "characters": character_records(session, books),
     }
     if owner is None:
         payload["stories"] = stories.export_stories(session)
+        payload["bookcases"] = shelves.export_bookcases(
+            session,
+            {c.id: (at, n) for at, book in enumerate(books) for n, c in enumerate(book.copies)},
+        )
+        payload["carts"] = budget.export_carts(session, {b.id: at for at, b in enumerate(books)})
     return payload
 
 
@@ -144,17 +156,33 @@ def _has_details(record: dict[str, Any]) -> bool:
     return any(value not in (None, []) for key, value in record.items() if key != "name")
 
 
-def author_records(session: Session) -> list[dict[str, Any]]:
-    """The authors that have any details (gender, origin, languages...), by name. No photos."""
+def author_records(session: Session, photos_dir: Path | None = None) -> list[dict[str, Any]]:
+    """The authors that have any details (gender, origin, languages...) or a photo, by name."""
     authors = session.scalars(
         select(Author)
         .where(Author.id.in_(select(BookAuthor.author_id)))
         .order_by(func.lower(Author.name))
     )
     records = [
-        {"name": a.name, **{f: getattr(a, f) for f in services.AUTHOR_FIELDS}} for a in authors
+        {
+            "name": a.name,
+            **{f: getattr(a, f) for f in services.AUTHOR_FIELDS},
+            **_photo_record(a, photos_dir),
+        }
+        for a in authors
     ]
     return [record for record in records if _has_details(record)]
+
+
+def _photo_record(author: Author, folder: Path | None) -> dict[str, str]:
+    """The author's photo, in base64, if there is one."""
+    if folder is None or not author.photo_file:
+        return {}
+    try:
+        data = (folder / author.photo_file).read_bytes()
+    except FileNotFoundError:
+        return {}
+    return {"photo": base64.b64encode(data).decode("ascii")}
 
 
 def publisher_records(session: Session) -> list[dict[str, Any]]:
@@ -203,16 +231,20 @@ def import_data(
     default_owner: str,
     overwrite_personal: bool = True,
     source: str = "book",
+    photos_dir: Path | None = None,
 ) -> ImportSummary:
     """Merge exported books into the library.
 
     Existing books (same ISBN, or same title and author) get their personal data
     replaced by the file's, missing details filled in, tags added and missing
     copies created. The file's reading days replace the same days, and the other
-    days are kept. Unknown books are created. A story is only replaced by a newer one.
+    days are kept. Unknown books are created. A story or a cart is only replaced by a newer
+    one, and the copies on the file's shelves go back to them. Author photos are saved in
+    ``photos_dir``.
     """
     summary = ImportSummary()
     books: dict[int, Book] = {}
+    copies: dict[tuple[int, int], Copy] = {}  # by the positions of the book and the copy
     for index, record in enumerate(_records(payload), start=1):
         label = f"{source} #{index}"
         if isinstance(record, dict) and record.get("title"):
@@ -226,6 +258,8 @@ def import_data(
             session, data, default_owner=default_owner, overwrite_personal=overwrite_personal
         )
         books[index - 1] = book
+        for at, copy in enumerate(services.matching_copies(book, data.copies, default_owner)):
+            copies[index - 1, at] = copy
         if result == "created" and isinstance(record, dict):
             added_at = _parse_added_at(record.get("added_at"))
             if added_at is not None:
@@ -238,15 +272,41 @@ def import_data(
             publishers=_numbered(payload.get("publishers"), "publisher"),
             overwrite=overwrite_personal,
         )
+        if photos_dir is not None:
+            summary.errors += _import_photos(
+                session, payload.get("authors"), photos_dir, overwrite=overwrite_personal
+            )
         characters = _valid(CharacterRecord, payload.get("characters"), "character", summary)
         for character in characters:
             found = [books[at] for at in character.books if at in books]
             services.merge_character(session, character, found, overwrite=overwrite_personal)
+        bookcases = _valid(BookcaseRecord, payload.get("bookcases"), "library", summary)
+        shelves.import_bookcases(session, bookcases, copies, summary, overwrite=overwrite_personal)
+        carts = _valid(CartRecord, payload.get("carts"), "cart", summary)
+        budget.import_carts(session, carts, books, summary)
         written = _valid(StoryRecord, payload.get("stories"), "story", summary)
         for result, count in stories.import_stories(session, written).items():
             setattr(summary, result, getattr(summary, result) + count)
     session.flush()
     return summary
+
+
+def _import_photos(session: Session, authors: Any, folder: Path, *, overwrite: bool) -> list[str]:
+    """Save the photos of a backup's authors, only for those without one unless ``overwrite``
+    is set; return the errors."""
+    errors: list[str] = []
+    stored = {author.name.casefold(): author for author in session.scalars(select(Author))}
+    for label, record in _numbered(authors, "author"):
+        if not isinstance(record, dict) or not record.get("photo"):
+            continue
+        author = stored.get(str(record.get("name")).strip().casefold())
+        if author is None or (author.photo_file and not overwrite):
+            continue
+        try:
+            photos.store(author, base64.b64decode(record["photo"], validate=True), folder)
+        except (TypeError, ValueError) as exc:  # not base64, or not a photo (PhotoError)
+            errors.append(f"{label} ({author.name}): photo not restored: {exc}")
+    return errors
 
 
 def _valid(schema: type[Model], items: Any, label: str, summary: ImportSummary) -> list[Model]:
@@ -330,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "export":
         with session_scope(sessions) as session:
-            payload = export_data(session, owner=args.owner)
+            payload = export_data(session, owner=args.owner, photos_dir=settings.photos_dir)
         output = Path(args.output or EXPORT_DIR / default_filename(args.owner, dt.date.today()))
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", "utf-8")
@@ -344,7 +404,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         payload = json.loads(path.read_text("utf-8"))
         with session_scope(sessions) as session:
-            summary = import_data(session, payload, default_owner=settings.default_owner)
+            summary = import_data(
+                session,
+                payload,
+                default_owner=settings.default_owner,
+                photos_dir=settings.photos_dir,
+            )
     except (json.JSONDecodeError, FormatError) as exc:
         print(f"Cannot import {path}: {exc}", file=sys.stderr)
         return 1

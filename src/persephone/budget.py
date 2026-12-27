@@ -13,6 +13,7 @@ Prices are stored in cents to keep totals exact.
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Iterable, Mapping
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -23,8 +24,10 @@ from persephone.schemas import (
     CartItemOut,
     CartItemUpdate,
     CartOut,
+    CartRecord,
     CartStatus,
     CartUpdate,
+    ImportSummary,
 )
 from persephone.services import ConflictError, NotFoundError, sync_ownership
 
@@ -227,3 +230,86 @@ def delete_cart(session: Session, cart: Cart) -> None:
         _mark_not_owned(session, cart)
     session.delete(cart)
     session.flush()
+
+
+# ------------------------------------------------------------------ backups --
+
+
+def export_carts(session: Session, books: Mapping[int, int]) -> list[dict]:
+    """The carts for a backup. ``books`` says where in it each book is, by its id."""
+    return [
+        {
+            "id": cart.id,
+            "status": cart.status,
+            "shipping_cents": cart.shipping_cents,
+            "created_at": cart.created_at.isoformat(),
+            "updated_at": cart.updated_at.isoformat(),
+            "saved_at": cart.saved_at.isoformat() if cart.saved_at else None,
+            "bought_on": cart.bought_on.isoformat() if cart.bought_on else None,
+            "items": [
+                {
+                    "book": books[item.book_id],
+                    "price_cents": item.price_cents,
+                    "discount_cents": item.discount_cents,
+                }
+                for item in cart.items
+            ],
+        }
+        for cart in session.scalars(select(Cart).order_by(Cart.id))
+    ]
+
+
+def import_carts(
+    session: Session,
+    records: Iterable[CartRecord],
+    books: Mapping[int, Book],
+    summary: ImportSummary,
+) -> None:
+    """Restore carts from a backup, counting them in ``summary``.
+
+    A cart that is already here (created at the same time) is only replaced by a newer
+    version of it. Books are owned or not as the backup says of them, whatever their carts.
+    There is one active cart: a backup's never takes the place of one with books.
+    """
+    for record in records:
+        label = f"cart #{record.id}"
+        cart = session.scalar(select(Cart).where(Cart.created_at == record.created_at).limit(1))
+        if cart is not None and record.updated_at <= cart.updated_at:
+            summary.unchanged += 1
+            continue
+        if record.status is CartStatus.OPEN:
+            current = active_cart(session)
+            if current is not None and current is not cart:
+                if current.items:
+                    summary.errors.append(
+                        f"{label}: it is the active cart of the file, and you have another one. "
+                        "Save or delete yours, then import the file again"
+                    )
+                    continue
+                session.delete(current)
+                session.flush()
+        if cart is None:
+            cart = Cart(created_at=record.created_at)
+            if session.get(Cart, record.id) is None:
+                cart.id = record.id
+            session.add(cart)
+            summary.created += 1
+        else:
+            summary.updated += 1
+        cart.status = record.status.value
+        cart.shipping_cents = record.shipping_cents
+        cart.saved_at = record.saved_at
+        cart.bought_on = record.bought_on
+        cart.updated_at = record.updated_at
+        cart.items = [
+            CartItem(
+                book=books[item.book],
+                price_cents=item.price_cents,
+                discount_cents=item.discount_cents,
+            )
+            for item in record.items
+            if item.book in books
+        ]
+        if missing := len(record.items) - len(cart.items):
+            summary.errors.append(f"{label}: {missing} of its books could not be imported")
+        session.flush()
