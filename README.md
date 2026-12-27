@@ -42,7 +42,7 @@ Exit*) stops it and closes the window.
   right-click it and pick *Send to* > *Desktop (create shortcut)*.
 - **To update**, close Persephone and double-click **`Update Persephone.bat`**.
 - **If another program uses its port**, `Start Persephone.bat` says so: start it from
-  PowerShell, in the `persephone` folder, with `& '.\Start Persephone.bat' --port 8001`.
+  PowerShell, in the `persephone` folder, with `& '.\Start Persephone.bat' --port 8102`.
 - **To look around with demo books**, run `.venv\Scripts\python -m persephone.seed` in the
   `persephone` folder, after the first start.
 
@@ -52,7 +52,7 @@ Exit*) stops it and closes the window.
 python3 -m venv .venv && source .venv/bin/activate
 make install     # pip install -e ".[dev]"
 make seed        # optional: a dozen demo books
-make serve       # http://127.0.0.1:8000
+make serve       # http://127.0.0.1:8002
 ```
 
 Or without `make`: `persephone` (options: `--open` to open it in the browser, `--reload`,
@@ -75,7 +75,7 @@ It lives in the `local/` folder inside `persephone/`: updates don't touch it, bu
 page now and then.
 
 The database is `local/persephone.db` (git-ignored). Interactive API docs
-are at <http://127.0.0.1:8000/docs>.
+are at <http://127.0.0.1:8002/docs>.
 
 ## Features
 

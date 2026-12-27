@@ -10,7 +10,7 @@ install: ## Install dependencies
 	$(PYTHON) -m pip install -e ".[dev]"
 build: ## Build the library version
 	$(PYTHON) -m build
-serve: ## Run the web app on http://127.0.0.1:8000
+serve: ## Run the web app on http://127.0.0.1:8002
 	$(PYTHON) -m persephone.web --reload
 seed: ## Fill the local library with demo data
 	$(PYTHON) -m persephone.seed
