@@ -21,14 +21,19 @@ from http.client import HTTPException
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from persephone import __version__, photos
 from persephone.api import SUPERVISOR_PID_ENV, router
-from persephone.config import LOCAL_HOSTS, Settings, get_settings
+from persephone.config import Settings, get_settings
 from persephone.db import open_database, session_scope
+from persephone.security import (
+    ALLOWED_HOSTS_ENV,
+    HOST_ENV,
+    WILDCARD_BINDS,
+    keep_other_sites_out,
+)
 
 STATIC_DIR = Path(__file__).parent / "static"
 API_TITLE = "Persephone"  # also how a second start recognizes the one already running
@@ -83,19 +88,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
         return response
 
-    @app.middleware("http")
-    async def refuse_other_sites(request: Request, call_next):
-        """Only Persephone's own pages may change things, not other sites open in the browser.
-
-        Browsers say where a request comes from; scripts and ``curl`` send no such header.
-        """
-        site = request.headers.get("sec-fetch-site", "none")
-        if request.method not in ("GET", "HEAD", "OPTIONS") and site not in ("same-origin", "none"):
-            return JSONResponse({"detail": "Requests from other sites are not allowed"}, 403)
-        return await call_next(request)
-
-    # Other sites could also point a name of their own at this computer (DNS rebinding).
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
+    keep_other_sites_out(app, settings.allowed_hosts)
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -187,8 +180,13 @@ def main(argv: list[str] | None = None) -> None:
         # Passed through the environment so that reloaded workers see it too.
         os.environ["PERSEPHONE_DB"] = args.db
         os.environ.pop("PERSEPHONE_DATABASE_URL", None)
-    if args.host not in LOCAL_HOSTS and not os.environ.get("PERSEPHONE_HOSTS"):
-        os.environ["PERSEPHONE_HOSTS"] = "*"  # opened to other computers on purpose
+    os.environ[HOST_ENV] = args.host  # a name the app answers to
+    if args.host in WILDCARD_BINDS and not os.environ.get(ALLOWED_HOSTS_ENV):
+        print(
+            "Note: other devices can reach this address, but Persephone only answers to this\n"
+            "computer's own names. To open it from them, list the names or addresses you'll use\n"
+            f"in {ALLOWED_HOSTS_ENV}, separated by commas."
+        )
     if args.open:
         open_when_up(url, lambda: answers(args.host, args.port))
     print(f"Persephone runs at {url} while this window is open.", flush=True)

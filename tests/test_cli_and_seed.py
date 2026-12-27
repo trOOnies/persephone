@@ -7,6 +7,7 @@ import pytest
 from persephone import config, openlibrary, seed, web
 from persephone.db import open_database, session_scope
 from persephone.schemas import BookCreate
+from persephone.security import LOCAL_HOSTS
 
 
 def test_demo_books_are_valid():
@@ -118,7 +119,7 @@ def test_web_main_without_reload_can_be_stopped_cleanly(monkeypatch):
     server = FakeServer.last
     assert server.should_exit is True
     assert (server.config.host, server.config.port) == ("127.0.0.1", 9001)
-    assert config.get_settings().allowed_hosts == config.LOCAL_HOSTS
+    assert config.get_settings().allowed_hosts == set(LOCAL_HOSTS)
 
     monkeypatch.setattr(FakeServer, "interrupted", True)
     web.main([])  # Ctrl+C is not an error
@@ -129,16 +130,21 @@ def test_web_main_without_reload_can_be_stopped_cleanly(monkeypatch):
         web.main([])
 
 
-def test_web_main_opened_to_the_network_answers_to_any_name(monkeypatch):
+def test_web_main_opened_to_the_network_answers_to_known_names(monkeypatch, capsys):
     import uvicorn
 
     monkeypatch.setattr(uvicorn, "Server", FakeServer)
+    web.main(["--host", "192.168.1.5"])
+    assert config.get_settings().allowed_hosts == {*LOCAL_HOSTS, "192.168.1.5"}
+    assert "PERSEPHONE_HOSTS" not in capsys.readouterr().out
     web.main(["--host", "0.0.0.0"])
-    assert config.get_settings().allowed_hosts == ("*",)
+    assert config.get_settings().allowed_hosts == set(LOCAL_HOSTS)
+    assert "PERSEPHONE_HOSTS" in capsys.readouterr().out  # how to open it from other devices
 
-    monkeypatch.setenv("PERSEPHONE_HOSTS", "books.lan, 192.168.1.5")
+    monkeypatch.setenv("PERSEPHONE_HOSTS", "Books.lan, 192.168.1.5")
     web.main(["--host", "0.0.0.0"])
-    assert config.get_settings().allowed_hosts == ("books.lan", "192.168.1.5")
+    assert config.get_settings().allowed_hosts == {*LOCAL_HOSTS, "books.lan", "192.168.1.5"}
+    assert "PERSEPHONE_HOSTS" not in capsys.readouterr().out
 
 
 # ------------------------------------------------------------ open library --

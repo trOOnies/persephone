@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session, sessionmaker
 
-from persephone import db, web
+from persephone import db, security, web
 from persephone.config import Settings, sqlite_url
 from persephone.db import open_database
 from persephone.web import create_app
@@ -20,7 +20,8 @@ def _isolated_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.delenv("PERSEPHONE_DATABASE_URL", raising=False)
     monkeypatch.delenv("PERSEPHONE_OWNER", raising=False)
     monkeypatch.delenv("PERSEPHONE_OPENLIBRARY", raising=False)
-    monkeypatch.setenv("PERSEPHONE_HOSTS", "")  # set, so that changes by web.main are undone
+    monkeypatch.delenv(security.ALLOWED_HOSTS_ENV, raising=False)
+    monkeypatch.setenv(security.HOST_ENV, "")  # set, so that changes by web.main are undone
     # Nor look at what is really running on this computer's ports.
     monkeypatch.setattr(web, "port_owner", lambda host, port: None)
 
