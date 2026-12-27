@@ -213,3 +213,27 @@ def test_author_details_import_languages_as_text(add_book, session):
     author = session.query(Author).one()
     assert author.languages == ["English", "Ancient Greek"]
     assert author.languages_text == "English; Ancient Greek"
+
+
+def test_names_with_accented_capitals_are_found_again(client, add_book):
+    """SQLite's own lower() only knows the ASCII letters."""
+    book = {"authors": ["Émile Zola"], "tags": ["Épica"], "publisher": "Éditions Ñandú"}
+    first = add_book("Édipo", **book)
+    second = add_book("Nana", **book)
+    assert second["author_ids"] == first["author_ids"]
+    third = add_book("Germinal", authors=["émile zola"], tags=["épica"])
+    assert (third["author_ids"], third["tags"]) == (first["author_ids"], ["Épica"])
+
+    payload = client.get("/api/export").json()
+    payload["authors"] = [{"name": "Émile Zola", "origin": "France"}]
+    summary = client.post("/api/import", json=payload).json()
+    assert (summary["created"], summary["unchanged"], summary["errors"]) == (0, 3, [])
+    [author] = client.get("/api/authors").json()
+    assert client.get(f"/api/authors/{author['id']}").json()["origin"] == "France"
+
+    for query in ({"q": "édipo"}, {"q": "ÑANDÚ"}, {"author": "ÉMILE ZOLA"}, {"tag": "ÉPICA"}):
+        titles = {b["title"] for b in client.get("/api/books", params=query).json()["items"]}
+        assert "Édipo" in titles, query
+
+    other = add_book("Aire", authors=["Ángel"])["author_ids"][0]
+    assert client.patch(f"/api/authors/{other}", json={"name": "ÉMILE ZOLA"}).status_code == 409

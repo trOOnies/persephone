@@ -16,8 +16,15 @@ class Base(DeclarativeBase):
     pass
 
 
+def _lower(value: object) -> object:
+    """SQLite's own ``lower`` leaves letters like É alone, so names with them would never match
+    the ones lowercased in Python."""
+    return value.lower() if isinstance(value, str) else value
+
+
 def make_engine(database_url: str) -> Engine:
-    """Create an engine; for SQLite, create the parent folder and enforce foreign keys."""
+    """Create an engine; for SQLite, create the parent folder, enforce foreign keys and make
+    ``lower`` work for every alphabet."""
     url = make_url(database_url)
     connect_args: dict[str, object] = {}
     if url.get_backend_name() == "sqlite":
@@ -30,7 +37,8 @@ def make_engine(database_url: str) -> Engine:
     if url.get_backend_name() == "sqlite":
 
         @event.listens_for(engine, "connect")
-        def _sqlite_pragmas(dbapi_connection, _record):  # pragma: no cover - trivial
+        def _set_up_sqlite(dbapi_connection, _record):  # pragma: no cover - trivial
+            dbapi_connection.create_function("lower", 1, _lower, deterministic=True)
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
