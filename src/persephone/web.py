@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from persephone import __version__, photos
 from persephone.api import SUPERVISOR_PID_ENV, router
 from persephone.config import Settings, get_settings
-from persephone.daily_backup import back_up_on_closing
+from persephone.daily_backup import back_up_on_closing, back_up_on_starting
 from persephone.db import open_database, session_scope
 from persephone.security import (
     ALLOWED_HOSTS_ENV,
@@ -49,6 +49,8 @@ mimetypes.add_type("image/svg+xml", ".svg")
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    if settings.database_path:
+        back_up_on_starting(settings.database_path)  # before anything changes it
     sessions = open_database(settings.database_url)
 
     @asynccontextmanager

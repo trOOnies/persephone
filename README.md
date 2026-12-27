@@ -74,10 +74,10 @@ It lives in the `local/` folder inside `persephone/`: updates don't touch it, bu
 **deleting the folder deletes your library**. Download a backup from the *Backup*
 page now and then.
 
-When it closes, Persephone also copies the database to
-`local/backups/persephone-YYYY-MM-DD.db`, and keeps the last 14 days you used it.
-Leave with the door button or Ctrl+C: closing the window instead may skip that
-day's copy. The copies don't have the covers or the author photos, and they are on
+Each day you use it, Persephone also copies the database to
+`local/backups/persephone-YYYY-MM-DD.db` when it first starts, and again when it
+closes, and keeps the last 14 days. Leave with the door button or Ctrl+C: closing
+the window instead may leave that day's copy without what you did since the start. The copies don't have the covers or the author photos, and they are on
 the same disk, so they don't replace a backup kept somewhere else. To go back to
 one, close Persephone and put it in place of `local/persephone.db`.
 
