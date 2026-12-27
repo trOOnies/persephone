@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from persephone import __version__, photos
 from persephone.api import SUPERVISOR_PID_ENV, router
 from persephone.config import Settings, get_settings
+from persephone.daily_backup import back_up_on_closing
 from persephone.db import open_database, session_scope
 from persephone.security import (
     ALLOWED_HOSTS_ENV,
@@ -54,6 +55,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
         sessions.kw["bind"].dispose()  # close the database connections on the way out
+        if settings.database_path:
+            back_up_on_closing(settings.database_path)
 
     app = FastAPI(
         title=API_TITLE,

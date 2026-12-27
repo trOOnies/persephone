@@ -4225,6 +4225,8 @@ function renderHelp() {
             to save <mark>your whole library, shelves, carts and stories in one file</mark>. Keep it somewhere safe, like a USB drive or cloud folder.</li>
           <li>👥 Choose <strong>“Only &lt;name&gt;'s copies”</strong> to give someone just their part of a shared library. Your stories, shelves and carts are not in that file.</li>
           <li>📥 To restore, drop that file on the <strong>Import</strong> box. Books you already have are updated, nothing is duplicated. A story or a cart is only replaced if the one in the file is newer.</li>
+          <li>🕰️ When it closes, Persephone also keeps <strong>a copy of its database</strong> in the <code>backups</code> folder next to it, for the last 14 days you used it.
+            Leave with the door button, as closing the window instead may skip that day's copy. To go back to one, close Persephone and put it in place of <code>persephone.db</code>.</li>
         </ul>
         <p class="help-callout warn">⚠️ <strong>Do this every now and then!</strong> If the computer breaks,
           a recent backup is <mark>the only way to get your library back</mark>.</p>

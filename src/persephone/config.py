@@ -46,22 +46,24 @@ class Settings:
     allowed_hosts: frozenset[str] = frozenset(LOCAL_HOSTS)
 
     @property
+    def database_path(self) -> Path | None:
+        """The SQLite file, or None for one in memory or another kind of database."""
+        url = make_url(self.database_url)
+        if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
+            return Path(url.database)
+        return None
+
+    @property
     def covers_dir(self) -> Path:
         """Where downloaded covers live: ``covers`` or next to the SQLite file."""
         if self.covers:
             return Path(self.covers)
-        url = make_url(self.database_url)
-        if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
-            return Path(url.database).parent / "covers"
-        return DEFAULT_DB_PATH.parent / "covers"
+        return (self.database_path or DEFAULT_DB_PATH).parent / "covers"
 
     @property
     def photos_dir(self) -> Path:
         """Where author photos live: ``photos`` next to the SQLite file."""
-        url = make_url(self.database_url)
-        if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
-            return Path(url.database).parent / "photos"
-        return DEFAULT_DB_PATH.parent / "photos"
+        return (self.database_path or DEFAULT_DB_PATH).parent / "photos"
 
 
 def sqlite_url(path: str | os.PathLike[str]) -> str:
