@@ -4221,15 +4221,16 @@ function renderHelp() {
       <section class="help-section panel" id="help-backup">
         <h2>💾 Backups: keep your library safe</h2>
         <ul class="help-list">
-          <li>📤 On the <strong>Backup</strong> tab, press <span class="help-btn">Download JSON</span>
-            to save <mark>your whole library and your stories in one file</mark>. Keep it somewhere safe, like a USB drive or cloud folder.</li>
-          <li>👥 Choose <strong>“Only &lt;name&gt;'s copies”</strong> to give someone just their part of a shared library. Your stories are not in that file.</li>
-          <li>📥 To restore, drop that file on the <strong>Import</strong> box. Books you already have are updated, nothing is duplicated. A story is only replaced if the one in the file is newer.</li>
+          <li>💾 On the <strong>Backup</strong> tab, press <span class="help-btn">Download everything</span>
+            to save <mark>your whole library in one zip</mark>, covers and photos too. Keep it somewhere safe, like a USB drive or cloud folder.</li>
+          <li>📤 <span class="help-btn">Download JSON</span> saves your books and stories, without covers and photos, to add them to another library.
+            Choose <strong>“Only &lt;name&gt;'s copies”</strong> to give someone just their part of a shared library: your stories are not in that file.</li>
+          <li>📥 To bring in a JSON file, drop it on the <strong>Import</strong> box. Books you already have are updated, nothing is duplicated. A story is only replaced if the one in the file is newer.</li>
         </ul>
         <p class="help-callout warn">⚠️ <strong>Do this every now and then!</strong> If the computer breaks,
           a recent backup is <mark>the only way to get your library back</mark>.</p>
-        <p class="help-callout">🗓️ When it closes, Persephone also saves <strong>a zip of everything</strong>, covers and photos too, in the
-          <span class="code">backups</span> folder of your library: one a day, the last 14. To go back to one, close Persephone and unzip it into
+        <p class="help-callout">🗓️ When it closes, Persephone also saves <strong>the same zip</strong> in the
+          <span class="code">backups</span> folder of your library: one a day, the last 14. To go back to a zip, close Persephone and unzip it into
           your library's folder (<span class="code">local</span>), replacing what is there.</p>
         <p class="help-callout">📦 Coming from <strong>Goodreads</strong> or a spreadsheet? Save your books as a
           <strong>CSV file</strong> and drop it on the same <strong>Import</strong> box. On Goodreads it's under
@@ -4265,8 +4266,14 @@ async function renderBackup() {
     <div class="page-head"><div><h1>Backup</h1><p class="lede">Take your library with you, or bring it back.</p><span class="ornament" aria-hidden="true"></span></div></div>
     <div class="backup-grid">
       <section class="panel">
+        <h2>${icon("download")} Full backup</h2>
+        <p>Download the whole library in one zip, exactly as it is now: everything you wrote, the covers and the author photos.</p>
+        <div><a class="btn btn-primary" href="/api/backup" download>${icon("download")} Download everything</a></div>
+        <p class="hint">Keep it somewhere safe, like a USB drive or a cloud folder. To go back to it, close Persephone and unzip it into its library folder (<span class="code">local</span>), replacing what is there. Persephone also saves one there when it closes, one a day, the last 14, in <span class="code">backups</span>.</p>
+      </section>
+      <section class="panel">
         <h2>${icon("download")} Export</h2>
-        <p>Download everything as a JSON file: books, ratings, favorites, notes, tags, characters, copies and reading days, plus your stories and their comments.</p>
+        <p>Download your data as a JSON file, to add to another library or to share: books, ratings, favorites, notes, tags, characters, copies and reading days, plus your stories and their comments.</p>
         <div class="field">
           <label for="export-owner">Copies to include</label>
           <select id="export-owner">
@@ -4274,8 +4281,8 @@ async function renderBackup() {
             ${owners.map((o) => `<option value="${esc(o.name)}">Only ${esc(o.name)}'s copies</option>`).join("")}
           </select>
         </div>
-        <div><a class="btn btn-primary" id="export-link" href="/api/export" download>${icon("download")} Download JSON</a></div>
-        <p class="hint">Keep it somewhere safe, like a USB drive or a cloud folder. With only one person's copies, it's meant to be given away, so your stories are left out.</p>
+        <div><a class="btn btn-secondary" id="export-link" href="/api/export" download>${icon("download")} Download JSON</a></div>
+        <p class="hint">Covers and photos are not in it. With only one person's copies, it's meant to be given away, so your stories are left out.</p>
       </section>
       <section class="panel">
         <h2>${icon("upload")} Import</h2>
@@ -4293,7 +4300,7 @@ async function renderBackup() {
         <p>Covers are saved on this computer, so they keep working when a shop or Open Library removes the image. New and edited books get theirs automatically.</p>
         <p class="covers-status" aria-live="polite">Checking…</p>
         <div><button type="button" class="btn btn-secondary" id="download-covers">${icon("download")} Download missing covers</button></div>
-        <p class="hint">The files are kept in <span class="code" id="covers-folder">local/covers</span>; back up that folder together with your export. The zip Persephone saves when it closes, one a day in <span class="code">local/backups</span>, has them already.</p>
+        <p class="hint">The files are kept in <span class="code" id="covers-folder">local/covers</span>; the full backup has them, and the export doesn't.</p>
       </section>
     </div>`;
   refreshCoverStatus();

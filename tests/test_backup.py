@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import io
 import logging
 import sqlite3
 import zipfile
@@ -45,6 +46,23 @@ def test_unzipping_the_backup_of_the_day_goes_back_to_it(settings, folder, tmp_p
         [book] = client.get("/api/books").json()["items"]
         assert book["title"] == "Circe"
         assert client.get("/covers/circe.jpg").content == b"a cover"
+
+
+def test_the_backup_page_downloads_the_same_zip(settings, client):
+    client.post("/api/books", json={"title": "Circe"})
+    (settings.covers_dir / "circe.jpg").write_bytes(b"a cover")
+    response = client.get("/api/backup")
+    assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+    assert f'filename="persephone-{date.today()}.zip"' in response.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.testzip() is None
+        assert set(archive.namelist()) == {"library.db", "covers/circe.jpg"}
+    assert 'href="/api/backup"' in client.get("/static/app.js").text
+
+
+def test_a_download_without_a_database_file(settings):
+    app = create_app(dataclasses.replace(settings, database_url="sqlite://"))
+    assert TestClient(app, base_url=LOCAL).get("/api/backup").status_code == 404
 
 
 def test_only_the_latest_days_are_kept(settings, folder):

@@ -1430,8 +1430,9 @@ td.money { padding-top: 15px; text-align: right; }
 
 /* ---------------------------------------------------------------- backup -- */
 
-.backup-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px; }
-.backup-grid .panel { display: grid; gap: 12px; align-content: start; }
+.backup-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 18px; }
+.backup-grid .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.backup-grid .code { overflow-wrap: anywhere; } /* the path of a folder can be long */
 .code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.85rem;

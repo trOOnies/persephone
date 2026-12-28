@@ -214,7 +214,7 @@ def main(argv: list[str] | None = None) -> None:
 
     parser = argparse.ArgumentParser(prog="persephone", description="Run the Persephone web app.")
     parser.add_argument("--host", default="127.0.0.1")
-    parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--port", type=int, default=8002)
     parser.add_argument("--reload", action="store_true", help="restart on code changes")
     parser.add_argument("--db", help="SQLite file to use (default: local/persephone.db)")
     parser.add_argument("--open", action="store_true", help="open Persephone in the browser")
@@ -230,7 +230,7 @@ def main(argv: list[str] | None = None) -> None:
     if owner == "other":
         raise SystemExit(
             f"Persephone did not start: another program is using port {args.port}.\n"
-            f"Start Persephone on another one, e.g. with --port {args.port + 1}."
+            f"Start Persephone on another one, e.g. with --port {args.port + 100}."
         )
 
     if args.db:

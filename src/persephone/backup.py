@@ -1,7 +1,8 @@
-"""One backup a day, written on closing: a zip of the whole library, covers and photos included.
+"""Full backups: a zip of the whole library, covers and photos included. The Backup page downloads
+one, and one a day is saved on closing.
 
 Its files are at their place in the library's folder (``local/``), so unzipping one there, with
-Persephone closed, goes back to it. The JSON file of the Backup page (``userdata``) is the one to
+Persephone closed, goes back to it. The JSON export of the Backup page (``userdata``) is the one to
 give away, or to bring into a library that already has books.
 """
 
@@ -18,6 +19,10 @@ from persephone.config import Settings
 
 BACKUPS_FOLDER = "backups"
 BACKUPS_KEPT = 14
+
+
+def file_name(day: date) -> str:
+    return f"persephone-{day.isoformat()}.zip"
 
 
 def write_backup(settings: Settings, database: Path, target: Path) -> None:
@@ -54,7 +59,7 @@ def daily_backup(settings: Settings, day: date, keep: int = BACKUPS_KEPT) -> Pat
         return None
     folder = database.parent / BACKUPS_FOLDER
     folder.mkdir(exist_ok=True)
-    final = folder / f"persephone-{day.isoformat()}.zip"
+    final = folder / file_name(day)
     partial = final.with_suffix(".partial")
     write_backup(settings, database, partial)
     partial.replace(final)

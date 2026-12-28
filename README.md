@@ -42,7 +42,7 @@ Exit*) stops it and closes the window.
   right-click it and pick *Send to* > *Desktop (create shortcut)*.
 - **To update**, close Persephone and double-click **`Update Persephone.bat`**.
 - **If another program uses its port**, `Start Persephone.bat` says so: start it from
-  PowerShell, in the `persephone` folder, with `& '.\Start Persephone.bat' --port 8001`.
+  PowerShell, in the `persephone` folder, with `& '.\Start Persephone.bat' --port 8102`.
 - **To look around with demo books**, run `.venv\Scripts\python -m persephone.seed` in the
   `persephone` folder, after the first start.
 
@@ -53,7 +53,7 @@ You need [uv](https://docs.astral.sh/uv/). It installs the right Python for you.
 ```bash
 make install     # uv sync
 make seed        # optional: a dozen demo books
-make serve       # http://127.0.0.1:8000
+make serve       # http://127.0.0.1:8002
 ```
 
 Or without `make`: `uv run persephone` (options: `--open` to open it in the browser, `--reload`,
@@ -72,16 +72,17 @@ Windows also sees what runs in WSL: if the WSL copy is already running on the sa
 ### Your library
 
 It lives in the `local/` folder inside `persephone/`: updates don't touch it, but
-**deleting the folder deletes your library**. Download a backup from the *Backup*
-page now and then, and keep it somewhere else.
+**deleting the folder deletes your library**. *Download everything* on the
+*Backup* page now and then, and keep it somewhere else: it is a zip with the
+database, the covers and the author photos.
 
-When it closes, Persephone also saves a zip with everything (the database, the
-covers and the author photos) in `local/backups/`: one a day, the last 14 kept.
-Closing its window instead of using the door button skips it. To go back to one,
-close Persephone and unzip it into `local/`, replacing what is there.
+When it closes, Persephone also saves that zip in `local/backups/`: one a day,
+the last 14 kept. Closing its window instead of using the door button skips it.
+To go back to one, close Persephone and unzip it into `local/`, replacing what
+is there.
 
 The database is `local/persephone.db` (git-ignored). Interactive API docs
-are at <http://127.0.0.1:8000/docs>.
+are at <http://127.0.0.1:8002/docs>.
 
 ## Features
 
@@ -268,9 +269,9 @@ filled in, gain the file's tags and get any missing copies. Unknown books are
 created. The pages read on a day are replaced by the file's, never added up, and
 days that are not in the file are kept. A story that is already there is only
 replaced, comments included, by a newer version of it; a restored comment gets a
-new number if another one has its own, and so do the quotes of it. Backups can also be downloaded and restored from the *Backup* page.
-The export keeps each book's cover link but not the image files: copy
-`local/covers/` along with it, or run `make covers` after restoring.
+new number if another one has its own, and so do the quotes of it. These files can also be downloaded and restored from the *Backup* page.
+The export keeps each book's cover link but not the image files: run `make covers` after restoring,
+or use the full backup instead, which has them.
 
 ## Configuration
 
@@ -311,7 +312,7 @@ src/persephone/
   schemas.py      Pydantic request/response models and validation
   importer.py     info/ importer (YAML, Goodreads, CSV, JSON)
   userdata.py     JSON backup and restore
-  backup.py       the zip saved each day on closing
+  backup.py       the zip with everything: downloaded, and saved each day on closing
   seed.py         demo data
   openlibrary.py  ISBN lookup
   isbn.py         ISBN-10/13 validation and normalization
@@ -335,7 +336,7 @@ min_rating`, `sort`, `order`, `limit`, `offset`) ·
 `GET /api/carts | /api/carts/active | /api/carts/{id}` · `POST /api/carts/active/items` ·
 `PATCH/DELETE /api/carts/{id}` · `POST /api/carts/{id}/save | buy | edit` ·
 `PATCH/DELETE /api/cart-items/{id}` ·
-`GET /api/covers` · `POST /api/covers/download` · `GET /api/export` · `POST /api/import` ·
+`GET /api/covers` · `POST /api/covers/download` · `GET /api/backup` · `GET /api/export` · `POST /api/import` ·
 `POST /api/import/file?name=books.csv` (the CSV file as the body).
 
 ## Theme

@@ -6,7 +6,9 @@ import csv
 import datetime as dt
 import os
 import signal
+import tempfile
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import (
@@ -19,12 +21,13 @@ from fastapi import (
     Request,
     Response,
 )
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from persephone import (
     __version__,
+    backup,
     budget,
     covers,
     importer,
@@ -822,6 +825,31 @@ def download_covers(
 
 
 # ---------------------------------------------------------------- backup ---
+
+
+@router.get("/backup", response_class=FileResponse, tags=["backup"])
+def download_backup(settings: SettingsDep, background: BackgroundTasks) -> FileResponse:
+    """The whole library as it is right now, in a zip like the one saved on closing: the
+    database, the covers and the author photos. To go back to it, close Persephone and unzip
+    it into the library's folder (``local/``)."""
+    database = settings.database_file
+    if database is None:
+        raise HTTPException(status_code=404, detail="There is no database file to back up")
+    handle, name = tempfile.mkstemp(prefix="persephone-backup-", suffix=".zip")
+    os.close(handle)
+    path = Path(name)
+    try:
+        backup.write_backup(settings, database, path)
+    except BaseException:
+        path.unlink()
+        raise
+    background.add_task(path.unlink)  # once it has been sent
+    return FileResponse(
+        path,
+        media_type="application/zip",
+        filename=backup.file_name(dt.date.today()),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.get("/export", tags=["backup"])

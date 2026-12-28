@@ -2,7 +2,7 @@
 rem Start Persephone: double-click this file. The first time, it also installs Persephone
 rem (a minute or so). It then opens Persephone in the browser. Leave this window open while
 rem you use Persephone: the door button, at the top right, stops it and closes the window.
-rem Anything after the name is passed on, e.g. "Start Persephone.bat" --port 8001
+rem Anything after the name is passed on, e.g. "Start Persephone.bat" --port 8102
 setlocal
 title Persephone
 cd /d "%~dp0" 2>nul
