@@ -310,6 +310,22 @@ def test_the_app_itself_can_change_things(client, site):
     assert response.status_code == 201
 
 
+@pytest.mark.parametrize(
+    "origin", ["https://evil.example", "http://localhost:9000", "null", "http://[::1"]
+)
+def test_changes_without_sec_fetch_need_its_own_origin(app, client, origin):
+    """Browsers leave Sec-Fetch-Site out at an address that isn't this computer's (--host)."""
+    calls = []
+    app.state.shutdown = lambda: calls.append("stop")
+    headers = {"Host": "localhost:8000", "Origin": origin}
+    assert client.post("/api/shutdown", headers=headers).status_code == 403
+    assert client.post("/api/books", json={"title": "A"}, headers=headers).status_code == 403
+    assert calls == []
+    assert client.get("/", headers=headers).status_code == 200
+    own = {"Host": "localhost:8000", "Origin": "http://localhost:8000"}
+    assert client.post("/api/books", json={"title": "A"}, headers=own).status_code == 201
+
+
 def test_only_local_host_names_are_answered(settings, client):
     for host in ("localhost:8000", "127.0.0.1:8000", "[::1]:8000"):
         assert client.get("/api/health", headers={"Host": host}).status_code == 200

@@ -19,6 +19,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from http.client import HTTPException
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -45,6 +46,25 @@ WAIT_FOR_SERVER_S = 60  # how long --open waits for the server before giving up
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("image/svg+xml", ".svg")
+
+
+def from_another_site(request: Request) -> bool:
+    """Whether a page of another site sent this request.
+
+    Browsers say so in ``Sec-Fetch-Site``, but only to this computer's own names or over HTTPS.
+    At another address (with ``--host``), what they send with a change is its ``Origin``.
+    Scripts and ``curl`` send neither, and are let through.
+    """
+    site = request.headers.get("sec-fetch-site")
+    if site is not None:
+        return site not in ("same-origin", "none")
+    origin = request.headers.get("origin")
+    if origin is None:
+        return False
+    try:
+        return urlsplit(origin).netloc.lower() != request.headers.get("host", "").lower()
+    except ValueError:  # e.g. an IPv6 address cut short
+        return True
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -91,12 +111,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def refuse_other_sites(request: Request, call_next):
-        """Only Persephone's own pages may change things, not other sites open in the browser.
-
-        Browsers say where a request comes from; scripts and ``curl`` send no such header.
-        """
-        site = request.headers.get("sec-fetch-site", "none")
-        if request.method not in ("GET", "HEAD", "OPTIONS") and site not in ("same-origin", "none"):
+        """Only Persephone's own pages may change things, not other sites open in the browser."""
+        if request.method not in ("GET", "HEAD", "OPTIONS") and from_another_site(request):
             return JSONResponse({"detail": "Requests from other sites are not allowed"}, 403)
         return await call_next(request)
 
