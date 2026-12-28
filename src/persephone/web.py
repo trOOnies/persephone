@@ -27,7 +27,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from persephone import __version__, photos
 from persephone.api import SUPERVISOR_PID_ENV, router
-from persephone.config import LOCAL_HOSTS, Settings, get_settings
+from persephone.config import (
+    ALLOWED_HOSTS_ENV,
+    HOST_ENV,
+    WILDCARD_BINDS,
+    Settings,
+    get_settings,
+)
 from persephone.db import open_database, session_scope
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -95,7 +101,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return await call_next(request)
 
     # Other sites could also point a name of their own at this computer (DNS rebinding).
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
+    # A Host header has its IPv6 addresses in brackets.
+    hosts = [f"[{host}]" if ":" in host else host for host in settings.allowed_hosts]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
+
+    # Added last, so it runs first: every response has them, refusals too.
+    @app.middleware("http")
+    async def refuse_frames(request: Request, call_next):
+        """No other site may show Persephone in a frame, to trick you into clicking in it."""
+        response = await call_next(request)
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+        return response
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
@@ -187,8 +204,13 @@ def main(argv: list[str] | None = None) -> None:
         # Passed through the environment so that reloaded workers see it too.
         os.environ["PERSEPHONE_DB"] = args.db
         os.environ.pop("PERSEPHONE_DATABASE_URL", None)
-    if args.host not in LOCAL_HOSTS and not os.environ.get("PERSEPHONE_HOSTS"):
-        os.environ["PERSEPHONE_HOSTS"] = "*"  # opened to other computers on purpose
+    os.environ[HOST_ENV] = args.host  # a name the app answers to
+    if args.host.strip("[]") in WILDCARD_BINDS and not os.environ.get(ALLOWED_HOSTS_ENV):
+        print(
+            "Note: other devices can reach this address, but Persephone only answers to this\n"
+            "computer's own names. To open it from them, list the names or addresses you'll use\n"
+            f"in {ALLOWED_HOSTS_ENV}, separated by commas."
+        )
     if args.open:
         open_when_up(url, lambda: answers(args.host, args.port))
     print(f"Persephone runs at {url} while this window is open.", flush=True)

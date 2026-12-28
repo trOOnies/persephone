@@ -311,11 +311,20 @@ def test_the_app_itself_can_change_things(client, site):
 
 
 def test_only_local_host_names_are_answered(settings, client):
-    assert client.get("/api/health", headers={"Host": "localhost:8000"}).status_code == 200
+    for host in ("localhost:8000", "127.0.0.1:8000", "[::1]:8000"):
+        assert client.get("/api/health", headers={"Host": host}).status_code == 200
     assert client.get("/api/health", headers={"Host": "evil.example"}).status_code == 400
     anywhere = create_app(replace(settings, allowed_hosts=("*",)))
     with TestClient(anywhere, base_url="http://my-server") as open_client:
         assert open_client.get("/api/health").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/", "/api/health", "/static/app.js", "/docs", "/nope"])
+@pytest.mark.parametrize("host", ["localhost:8000", "evil.example"])
+def test_no_other_site_can_frame_it(client, path, host):
+    headers = client.get(path, headers={"Host": host}).headers
+    assert headers["X-Frame-Options"] == "DENY"
+    assert headers["Content-Security-Policy"] == "frame-ancestors 'none'"
 
 
 def test_scripts_are_served_as_javascript(client):

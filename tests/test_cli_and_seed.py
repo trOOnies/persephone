@@ -129,16 +129,32 @@ def test_web_main_without_reload_can_be_stopped_cleanly(monkeypatch):
         web.main([])
 
 
-def test_web_main_opened_to_the_network_answers_to_any_name(monkeypatch):
+@pytest.mark.parametrize(
+    ("host", "noted", "extra"),
+    [
+        ("0.0.0.0", True, ()),
+        ("::", True, ()),
+        ("::1", False, ()),  # this computer: nothing more to answer to
+        ("192.168.1.20", False, ("192.168.1.20",)),
+    ],
+)
+def test_web_main_only_answers_to_its_own_names(monkeypatch, capsys, host, noted, extra):
     import uvicorn
 
     monkeypatch.setattr(uvicorn, "Server", FakeServer)
-    web.main(["--host", "0.0.0.0"])
-    assert config.get_settings().allowed_hosts == ("*",)
+    web.main(["--host", host])
+    assert (config.ALLOWED_HOSTS_ENV in capsys.readouterr().out) == noted
+    assert config.get_settings().allowed_hosts == (*config.LOCAL_HOSTS, *extra)
 
-    monkeypatch.setenv("PERSEPHONE_HOSTS", "books.lan, 192.168.1.5")
+
+def test_more_allowed_hosts(monkeypatch, capsys):
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "Server", FakeServer)
+    monkeypatch.setenv(config.ALLOWED_HOSTS_ENV, " Books.lan, 192.168.1.5,")
     web.main(["--host", "0.0.0.0"])
-    assert config.get_settings().allowed_hosts == ("books.lan", "192.168.1.5")
+    assert config.ALLOWED_HOSTS_ENV not in capsys.readouterr().out
+    assert config.get_settings().allowed_hosts == (*config.LOCAL_HOSTS, "books.lan", "192.168.1.5")
 
 
 # ------------------------------------------------------------ open library --

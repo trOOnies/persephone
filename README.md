@@ -275,7 +275,12 @@ The export keeps each book's cover link but not the image files: copy
 | `PERSEPHONE_OPENLIBRARY` | `1` | `0` disables ISBN lookups and Open Library covers |
 | `PERSEPHONE_COVERS` | `covers/` next to the database | Folder for downloaded covers |
 | `PERSEPHONE_CURRENCY` | `$` | Symbol shown next to prices in the Budget tab |
-| `PERSEPHONE_HOSTS` | this computer only | Host names the app answers to, separated by commas; any (`*`) when run with another `--host` |
+| `PERSEPHONE_ALLOWED_HOSTS` | – | More host names to answer to, separated by commas (`*` for any) |
+
+Persephone has no login, so it only answers to this computer's own names (`localhost`,
+`127.0.0.1`, `::1`) and its `--host`, and refuses changes that other web sites start. To open it
+from another device, with `--host 0.0.0.0`, list the names or addresses you'll use in
+`PERSEPHONE_ALLOWED_HOSTS`: anyone who can reach it can then read and change your library.
 
 The schema is created automatically on start-up, new tables included, and older
 databases are upgraded where needed (for example to make a book's status
