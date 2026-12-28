@@ -169,12 +169,13 @@ ISBNs are validated and stored as ISBN-13, so `0-441-17271-7` and
 | `make import-data FILE=path` | Restore / merge a backup |
 | `make test` | Run the tests with coverage (the browser tests are skipped until you run `make browsers`) |
 | `make browsers` | Download Chromium and Firefox for the browser tests, once. On a bare Linux they may also need `sudo .venv/bin/playwright install-deps` |
-| `make lint` | Run ruff (`ruff format` is also used for formatting) |
+| `make lint` | Run ruff and apply its fixes |
+| `make format` | Format the code with ruff |
+| `make check` | Lint, format check and tests, without changing files |
 | `make build` | Build the sdist and wheel |
 
-GitHub Actions runs the tests and the linter on Linux and Windows, with Python 3.10 and 3.13
-(`.github/workflows/tests.yml`); the browser tests are skipped there. The `.bat` files are
-checked out with Windows line endings, which `cmd` needs, whatever the system (`.gitattributes`).
+GitHub Actions runs the tests (in the browsers too), the linter and the format check on Linux and
+Windows, with Python 3.10 and 3.13 (`.github/workflows/tests.yml`). The `.bat` files are checked out with Windows line endings, which `cmd` needs, whatever the system (`.gitattributes`).
 
 Every command accepts `--db PATH` when run directly, e.g.
 `uv run python -m persephone.importer info --db /tmp/test.db --owner Ana`.
@@ -336,3 +337,7 @@ min_rating`, `sort`, `order`, `limit`, `offset`) ·
 The palette follows classical paintings of Persephone: laurel green, pomegranate
 red and a little gold on parchment, with a deep-green dark mode. All colors are
 CSS custom properties at the top of `src/persephone/static/app.css`.
+
+## License
+
+Persephone is free software under the [GNU General Public License v3.0](LICENSE) or any later version.

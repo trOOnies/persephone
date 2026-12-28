@@ -1,6 +1,7 @@
 """The app in real browsers, against a real server.
 
-They need the browsers themselves (``make browsers``) and are skipped without them.
+They need the browsers themselves (``make browsers``) and are skipped without them, except on
+GitHub Actions, which installs them.
 """
 
 from __future__ import annotations
@@ -86,8 +87,8 @@ def browser(request):
         try:
             browser = getattr(playwright, request.param).launch()
         except playwright_api.Error as exc:
-            if "Executable doesn't exist" not in str(exc):
-                raise
+            if "Executable doesn't exist" not in str(exc) or os.environ.get("CI"):
+                raise  # GitHub Actions installs them: there, a missing one is an error
             pytest.skip(f"{request.param} is not installed: run `make browsers`")
         yield browser
         browser.close()
