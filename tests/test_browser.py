@@ -22,6 +22,7 @@ playwright_api = pytest.importorskip("playwright.sync_api", reason="run `make in
 
 SRC = Path(__file__).parent.parent / "src"
 TIMEOUT_MS = 10_000
+START_SECONDS = 60  # plenty, for a slow machine: the tests go on as soon as it answers
 
 
 class Server:
@@ -47,14 +48,16 @@ class Server:
                 stdout=log,
                 stderr=log,
             )
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + START_SECONDS
         while time.monotonic() < deadline and self.process.poll() is None:
             try:
                 self.api("/health")
                 return
             except OSError:
                 time.sleep(0.1)
-        pytest.fail(f"The server did not start:\n{self.log.read_text()}")
+        code = self.process.poll()
+        state = f"still starting after {START_SECONDS} s" if code is None else f"quit with {code}"
+        pytest.fail(f"The server did not start ({state}):\n{self.log.read_text()}")
 
     def api(self, path: str, body: dict | None = None):
         request = urllib.request.Request(
