@@ -226,6 +226,17 @@ def test_changing_pages_quickly(server, page):
     page.wait_for_timeout(500)  # for errors that come late
 
 
+def test_the_skip_link_stays_on_the_page(server, page):
+    page.goto(f"{server.url}/#/help")
+    page.wait_for_selector("#view[data-view=help]")
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.className") == "skip-link"
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.id") == "view"
+    page.wait_for_timeout(200)  # for a route it should not take
+    assert page.url.endswith("#/help") and page.get_attribute("#view", "data-view") == "help"
+
+
 def test_add_import_and_exit(server, page):
     page.goto(server.url)
     page.click(".empty [data-action='add-book']")

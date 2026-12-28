@@ -4632,6 +4632,10 @@ characterForm.elements.name.addEventListener("input", syncCharacterMatches);
 bookcaseForm.addEventListener("submit", submitBookcase);
 shelveForm.addEventListener("submit", submitShelve);
 
+$(".skip-link").addEventListener("click", (event) => {
+  event.preventDefault(); // the #hash is the router's: following the link would open a missing page
+  view.focus();
+});
 $("#save-exit").addEventListener("click", saveAndExit);
 $("#theme-toggle").addEventListener("click", toggleTheme);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncThemeButton);

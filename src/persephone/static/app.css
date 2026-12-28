@@ -22,48 +22,53 @@
   --gold-500: #c39a3a;
   --gold-200: #f1e2b8;
 
-  /* Semantic tokens (light) */
-  --bg: #f5efe3;
-  --bg-pattern: rgba(31, 74, 51, 0.035);
-  --surface: #fffaf1;
-  --surface-2: #f0e7d5;
-  --surface-sunk: #e9dfca;
-  --ink: #1b2a21;
-  --ink-soft: #4f5e54;
-  --ink-muted: #6f7a70;
-  --line: #ddd1b8;
-  --line-strong: #c7b996;
+  /* Semantic tokens: light-dark(light, dark) */
+  --bg: light-dark(#f5efe3, #0d1711);
+  --bg-pattern: light-dark(rgba(31, 74, 51, 0.035), rgba(143, 191, 157, 0.03));
+  --surface: light-dark(#fffaf1, #142019);
+  --surface-2: light-dark(#f0e7d5, #1b2a21);
+  --surface-sunk: light-dark(#e9dfca, #101a14);
+  --ink: light-dark(#1b2a21, #efe6d3);
+  --ink-soft: light-dark(#4f5e54, #bcc4b8);
+  --ink-muted: light-dark(#5c655d, #8f9a8f);
+  --line: light-dark(#ddd1b8, #2a3b30);
+  --line-strong: light-dark(#c7b996, #3b5143);
+  --input-border: light-dark(#8f8262, #5f7868); /* the edge of a field, 3:1 on what it is on */
 
-  --primary: var(--green-700);
-  --primary-hover: var(--green-800);
-  --primary-ink: #fdf8ee;
-  --primary-soft: var(--green-100);
-  --accent: var(--red-600);
-  --accent-hover: var(--red-700);
-  --accent-ink: #fff6f4;
-  --accent-soft: var(--red-100);
-  --gold: var(--gold-500);
-  --star: var(--gold-500);
-  --mark: rgba(195, 154, 58, 0.35);
-  --star-empty: #d9ccae;
-  --focus: var(--red-500);
+  --primary: light-dark(var(--green-700), #6fae86);
+  --primary-hover: light-dark(var(--green-800), #86c19b);
+  --primary-ink: light-dark(#fdf8ee, #0c1f15);
+  --primary-soft: light-dark(var(--green-100), #1d3326);
+  --accent: light-dark(var(--red-600), #e0627a);
+  --accent-hover: light-dark(var(--red-700), #ea7d91);
+  --accent-ink: light-dark(#fff6f4, #1f0a0f);
+  --accent-soft: light-dark(var(--red-100), #3a1820);
+  --gold: light-dark(var(--gold-500), #d9b65c);
+  --star: light-dark(var(--gold-500), #e2bf62);
+  --mark: light-dark(rgba(195, 154, 58, 0.35), rgba(226, 191, 98, 0.3));
+  --star-empty: light-dark(#d9ccae, #3b4a3f);
+  --focus: light-dark(var(--red-500), #ef8c9e);
 
-  --topbar-bg: linear-gradient(120deg, var(--green-900), var(--green-700) 70%, #2a5236);
-  --topbar-ink: #f7efdc;
-  --topbar-line: var(--red-600);
+  --topbar-bg: linear-gradient(120deg, light-dark(var(--green-900), #08130c),
+    light-dark(var(--green-700), #12291d) 70%, light-dark(#2a5236, #1a3324));
+  --topbar-ink: light-dark(#f7efdc, #efe6d3);
+  --topbar-line: light-dark(var(--red-600), #b8293f);
 
-  --bar: var(--green-600);
-  --bar-hover: var(--red-600);
+  --bar: light-dark(var(--green-600), #6fae86);
+  --bar-hover: light-dark(var(--red-600), #e0627a);
 
   /* Shelves tab: the bookcases' wood */
-  --wood: #9a6a41;
-  --wood-light: #b5835a;
-  --wood-dark: #6b4426;
-  --wood-back: #3a2618;
+  --wood: light-dark(#9a6a41, #6e4a2e);
+  --wood-light: light-dark(#b5835a, #87603f);
+  --wood-dark: light-dark(#6b4426, #4a301c);
+  --wood-back: light-dark(#3a2618, #1a110b);
 
-  --shadow-sm: 0 1px 2px rgba(18, 41, 29, 0.08), 0 1px 1px rgba(18, 41, 29, 0.05);
-  --shadow-md: 0 8px 24px -10px rgba(18, 41, 29, 0.35), 0 2px 6px rgba(18, 41, 29, 0.08);
-  --shadow-lg: 0 24px 60px -20px rgba(12, 31, 21, 0.55);
+  --shadow-sm: 0 1px 2px light-dark(rgba(18, 41, 29, 0.08), rgba(0, 0, 0, 0.4)),
+    0 1px 1px light-dark(rgba(18, 41, 29, 0.05), transparent);
+  --shadow-md: 0 8px 24px -10px light-dark(rgba(18, 41, 29, 0.35), transparent),
+    0 2px 6px light-dark(rgba(18, 41, 29, 0.08), transparent),
+    0 10px 28px -12px light-dark(transparent, rgba(0, 0, 0, 0.7));
+  --shadow-lg: 0 24px 60px -20px light-dark(rgba(12, 31, 21, 0.55), rgba(0, 0, 0, 0.85));
 
   --radius: 10px;
   --radius-sm: 6px;
@@ -76,96 +81,7 @@
   color-scheme: light dark;
 
   &:has(> head > meta[name="color-scheme"][content="light"]) { color-scheme: light; }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
-    --bg: #0d1711;
-    --bg-pattern: rgba(143, 191, 157, 0.03);
-    --surface: #142019;
-    --surface-2: #1b2a21;
-    --surface-sunk: #101a14;
-    --ink: #efe6d3;
-    --ink-soft: #bcc4b8;
-    --ink-muted: #8f9a8f;
-    --line: #2a3b30;
-    --line-strong: #3b5143;
-
-    --primary: #6fae86;
-    --primary-hover: #86c19b;
-    --primary-ink: #0c1f15;
-    --primary-soft: #1d3326;
-    --accent: #e0627a;
-    --accent-hover: #ea7d91;
-    --accent-ink: #1f0a0f;
-    --accent-soft: #3a1820;
-    --gold: #d9b65c;
-    --star: #e2bf62;
-    --mark: rgba(226, 191, 98, 0.3);
-    --star-empty: #3b4a3f;
-    --focus: #ef8c9e;
-
-    --topbar-bg: linear-gradient(120deg, #08130c, #12291d 70%, #1a3324);
-    --topbar-ink: #efe6d3;
-    --topbar-line: #b8293f;
-
-    --bar: #6fae86;
-    --bar-hover: #e0627a;
-
-    --wood: #6e4a2e;
-    --wood-light: #87603f;
-    --wood-dark: #4a301c;
-    --wood-back: #1a110b;
-
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-md: 0 10px 28px -12px rgba(0, 0, 0, 0.7);
-    --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, 0.85);
-    color-scheme: dark;
-  }
-}
-
-:root:has(> head > meta[name="color-scheme"][content="dark"]) {
-  --bg: #0d1711;
-  --bg-pattern: rgba(143, 191, 157, 0.03);
-  --surface: #142019;
-  --surface-2: #1b2a21;
-  --surface-sunk: #101a14;
-  --ink: #efe6d3;
-  --ink-soft: #bcc4b8;
-  --ink-muted: #8f9a8f;
-  --line: #2a3b30;
-  --line-strong: #3b5143;
-
-  --primary: #6fae86;
-  --primary-hover: #86c19b;
-  --primary-ink: #0c1f15;
-  --primary-soft: #1d3326;
-  --accent: #e0627a;
-  --accent-hover: #ea7d91;
-  --accent-ink: #1f0a0f;
-  --accent-soft: #3a1820;
-  --gold: #d9b65c;
-  --star: #e2bf62;
-  --mark: rgba(226, 191, 98, 0.3);
-  --star-empty: #3b4a3f;
-  --focus: #ef8c9e;
-
-  --topbar-bg: linear-gradient(120deg, #08130c, #12291d 70%, #1a3324);
-  --topbar-ink: #efe6d3;
-  --topbar-line: #b8293f;
-
-  --bar: #6fae86;
-  --bar-hover: #e0627a;
-
-  --wood: #6e4a2e;
-  --wood-light: #87603f;
-  --wood-dark: #4a301c;
-  --wood-back: #1a110b;
-
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 10px 28px -12px rgba(0, 0, 0, 0.7);
-  --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, 0.85);
-  color-scheme: dark;
+  &:has(> head > meta[name="color-scheme"][content="dark"]) { color-scheme: dark; }
 }
 
 /* ------------------------------------------------------------------ base -- */
@@ -482,7 +398,7 @@ input, select, textarea {
   font-size: 0.95rem;
   color: var(--ink);
   background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--input-border);
   border-radius: var(--radius-sm);
   padding: 8px 10px;
   min-height: 38px;
