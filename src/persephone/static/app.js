@@ -4228,6 +4228,9 @@ function renderHelp() {
         </ul>
         <p class="help-callout warn">⚠️ <strong>Do this every now and then!</strong> If the computer breaks,
           a recent backup is <mark>the only way to get your library back</mark>.</p>
+        <p class="help-callout">🗓️ When it closes, Persephone also saves <strong>a zip of everything</strong>, covers and photos too, in the
+          <span class="code">backups</span> folder of your library: one a day, the last 14. To go back to one, close Persephone and unzip it into
+          your library's folder (<span class="code">local</span>), replacing what is there.</p>
         <p class="help-callout">📦 Coming from <strong>Goodreads</strong> or a spreadsheet? Save your books as a
           <strong>CSV file</strong> and drop it on the same <strong>Import</strong> box. On Goodreads it's under
           <em>My Books → Import and export → Export library</em>. Books you already have <mark>keep your changes</mark>.</p>
@@ -4290,7 +4293,7 @@ async function renderBackup() {
         <p>Covers are saved on this computer, so they keep working when a shop or Open Library removes the image. New and edited books get theirs automatically.</p>
         <p class="covers-status" aria-live="polite">Checking…</p>
         <div><button type="button" class="btn btn-secondary" id="download-covers">${icon("download")} Download missing covers</button></div>
-        <p class="hint">The files are kept in <span class="code" id="covers-folder">local/covers</span>; back up that folder together with your export.</p>
+        <p class="hint">The files are kept in <span class="code" id="covers-folder">local/covers</span>; back up that folder together with your export. The zip Persephone saves when it closes, one a day in <span class="code">local/backups</span>, has them already.</p>
       </section>
     </div>`;
   refreshCoverStatus();

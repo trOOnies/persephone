@@ -299,9 +299,16 @@ def test_other_sites_cannot_change_anything(app, client, add_book, site):
     assert client.post("/api/shutdown", headers=headers).status_code == 403
     assert client.delete(f"/api/books/{book['id']}", headers=headers).status_code == 403
     assert calls == []
-    # Links from other sites still open.
-    assert client.get("/", headers=headers).status_code == 200
-    assert client.get(f"/api/books/{book['id']}", headers=headers).status_code == 200
+    # Nor show what is here, like an image or a script would.
+    image = {**headers, "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"}
+    assert client.get("/static/favicon.svg", headers=image).status_code == 403
+    assert client.get(f"/api/books/{book['id']}", headers=headers).status_code == 403
+    # Links from other sites still open, but not in a frame.
+    link = {**headers, "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+    assert client.get("/", headers=link).status_code == 200
+    assert client.get("/", headers={**link, "Sec-Fetch-Dest": "iframe"}).status_code == 403
+    assert client.post("/api/shutdown", headers=link).status_code == 403
+    assert calls == []
 
 
 @pytest.mark.parametrize("site", ["same-origin", "none"])

@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import mimetypes
 import os
 import socket
+import sqlite3
 import sys
 import threading
 import time
@@ -17,6 +19,7 @@ import urllib.request
 import webbrowser
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import date
 from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -28,6 +31,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from persephone import __version__, photos
 from persephone.api import SUPERVISOR_PID_ENV, router
+from persephone.backup import daily_backup
 from persephone.config import (
     ALLOWED_HOSTS_ENV,
     HOST_ENV,
@@ -36,6 +40,8 @@ from persephone.config import (
     get_settings,
 )
 from persephone.db import open_database, session_scope
+
+logger = logging.getLogger(__name__)
 
 STATIC_DIR = Path(__file__).parent / "static"
 API_TITLE = "Persephone"  # also how a second start recognizes the one already running
@@ -49,17 +55,23 @@ mimetypes.add_type("image/svg+xml", ".svg")
 
 
 def from_another_site(request: Request) -> bool:
-    """Whether a page of another site sent this request.
+    """Whether a page of another site sent this request, other than by a plain link here.
 
     Browsers say so in ``Sec-Fetch-Site``, but only to this computer's own names or over HTTPS.
     At another address (with ``--host``), what they send with a change is its ``Origin``.
     Scripts and ``curl`` send neither, and are let through.
     """
-    site = request.headers.get("sec-fetch-site")
+    headers = request.headers
+    reads = request.method in ("GET", "HEAD", "OPTIONS")
+    site = headers.get("sec-fetch-site")
     if site is not None:
-        return site not in ("same-origin", "none")
-    origin = request.headers.get("origin")
-    if origin is None:
+        return site not in ("same-origin", "none") and not (
+            reads
+            and headers.get("sec-fetch-mode") == "navigate"
+            and headers.get("sec-fetch-dest") == "document"
+        )
+    origin = headers.get("origin")
+    if origin is None or reads:
         return False
     try:
         return urlsplit(origin).netloc.lower() != request.headers.get("host", "").lower()
@@ -75,6 +87,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
         sessions.kw["bind"].dispose()  # close the database connections on the way out
+        try:
+            daily_backup(settings, date.today())
+        except (OSError, sqlite3.Error):
+            logger.exception("Persephone couldn't write today's backup")
 
     app = FastAPI(
         title=API_TITLE,
@@ -111,8 +127,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def refuse_other_sites(request: Request, call_next):
-        """Only Persephone's own pages may change things, not other sites open in the browser."""
-        if request.method not in ("GET", "HEAD", "OPTIONS") and from_another_site(request):
+        """Only Persephone's own pages may use it, not other sites open in the browser: they
+        can't change anything, nor show your covers and photos. Links to it still open."""
+        if from_another_site(request):
             return JSONResponse({"detail": "Requests from other sites are not allowed"}, 403)
         return await call_next(request)
 

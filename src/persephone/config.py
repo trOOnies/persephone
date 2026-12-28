@@ -49,22 +49,24 @@ class Settings:
     allowed_hosts: tuple[str, ...] = LOCAL_HOSTS
 
     @property
+    def database_file(self) -> Path | None:
+        """The SQLite file. None if there is none, as with a database in memory."""
+        url = make_url(self.database_url)
+        if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
+            return Path(url.database)
+        return None
+
+    @property
     def covers_dir(self) -> Path:
         """Where downloaded covers live: ``covers`` or next to the SQLite file."""
         if self.covers:
             return Path(self.covers)
-        url = make_url(self.database_url)
-        if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
-            return Path(url.database).parent / "covers"
-        return DEFAULT_DB_PATH.parent / "covers"
+        return (self.database_file or DEFAULT_DB_PATH).parent / "covers"
 
     @property
     def photos_dir(self) -> Path:
         """Where author photos live: ``photos`` next to the SQLite file."""
-        url = make_url(self.database_url)
-        if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
-            return Path(url.database).parent / "photos"
-        return DEFAULT_DB_PATH.parent / "photos"
+        return (self.database_file or DEFAULT_DB_PATH).parent / "photos"
 
 
 def sqlite_url(path: str | os.PathLike[str]) -> str:

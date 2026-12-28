@@ -73,7 +73,12 @@ Windows also sees what runs in WSL: if the WSL copy is already running on the sa
 
 It lives in the `local/` folder inside `persephone/`: updates don't touch it, but
 **deleting the folder deletes your library**. Download a backup from the *Backup*
-page now and then.
+page now and then, and keep it somewhere else.
+
+When it closes, Persephone also saves a zip with everything (the database, the
+covers and the author photos) in `local/backups/`: one a day, the last 14 kept.
+Closing its window instead of using the door button skips it. To go back to one,
+close Persephone and unzip it into `local/`, replacing what is there.
 
 The database is `local/persephone.db` (git-ignored). Interactive API docs
 are at <http://127.0.0.1:8000/docs>.
@@ -110,7 +115,7 @@ are at <http://127.0.0.1:8000/docs>.
   order they first came out) and their photo, nationality, languages, gender,
   years of birth and death, age (now, or at death) and description. Photos are
   uploaded from the page, must be square and are shown as circles; they are
-  kept in `local/photos/` and are not part of backups. Their genres are the most used tags of their books.
+  kept in `local/photos/` and are not part of the JSON backups. Their genres are the most used tags of their books.
 - **Ownership:** any number of copies per book, each with an owner, a kind
   (Physical, PDF, EPUB or Online; older formats like `hardcover` or `ebook` are
   still accepted and converted), location, acquisition date,
@@ -280,7 +285,7 @@ The export keeps each book's cover link but not the image files: copy
 | `PERSEPHONE_ALLOWED_HOSTS` | – | More host names to answer to, separated by commas (`*` for any) |
 
 Persephone has no login, so it only answers to this computer's own names (`localhost`,
-`127.0.0.1`, `::1`) and its `--host`, and refuses changes that other web sites start. To open it
+`127.0.0.1`, `::1`) and its `--host`, and refuses what other web sites ask it for, other than links. To open it
 from another device, with `--host 0.0.0.0`, list the names or addresses you'll use in
 `PERSEPHONE_ALLOWED_HOSTS`: anyone who can reach it can then read and change your library.
 
@@ -306,6 +311,7 @@ src/persephone/
   schemas.py      Pydantic request/response models and validation
   importer.py     info/ importer (YAML, Goodreads, CSV, JSON)
   userdata.py     JSON backup and restore
+  backup.py       the zip saved each day on closing
   seed.py         demo data
   openlibrary.py  ISBN lookup
   isbn.py         ISBN-10/13 validation and normalization
