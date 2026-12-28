@@ -48,14 +48,15 @@ Exit*) stops it and closes the window.
 
 ### Linux (and WSL)
 
+You need [uv](https://docs.astral.sh/uv/). It installs the right Python for you.
+
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-make install     # pip install -e ".[dev]"
+make install     # uv sync
 make seed        # optional: a dozen demo books
 make serve       # http://127.0.0.1:8000
 ```
 
-Or without `make`: `persephone` (options: `--open` to open it in the browser, `--reload`,
+Or without `make`: `uv run persephone` (options: `--open` to open it in the browser, `--reload`,
 `--host`, `--port`, `--db`).
 
 ### Both on the same computer
@@ -160,7 +161,7 @@ ISBNs are validated and stored as ISBN-13, so `0-441-17271-7` and
 
 | Command | What it does |
 | --- | --- |
-| `make serve` | Run the app with auto-reload (`python -m persephone.web --help` for host/port/db) |
+| `make serve` | Run the app with auto-reload (`uv run python -m persephone.web --help` for host/port/db) |
 | `make seed` | Add demo books (safe to run twice) |
 | `make covers [FORCE=1]` | Save a local copy of every book cover |
 | `make import` | Import `info/books.yaml` and every `.csv` / `.json` file in `info/` |
@@ -176,7 +177,7 @@ GitHub Actions runs the tests and the linter on Linux and Windows, with Python 3
 checked out with Windows line endings, which `cmd` needs, whatever the system (`.gitattributes`).
 
 Every command accepts `--db PATH` when run directly, e.g.
-`python -m persephone.importer info --db /tmp/test.db --owner Ana`.
+`uv run python -m persephone.importer info --db /tmp/test.db --owner Ana`.
 
 ### Importing (`make import`)
 
