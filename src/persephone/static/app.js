@@ -4391,7 +4391,7 @@ async function importFile(file) {
 
 // ------------------------------------------------------------------- theme --
 
-const THEME_KEY = "persephone.theme";
+const THEME_KEY = "persephone-theme";
 const schemeMeta = document.querySelector('meta[name="color-scheme"]');
 
 function systemTheme() {
