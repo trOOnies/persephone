@@ -48,14 +48,15 @@ Exit*) stops it and closes the window.
 
 ### Linux (and WSL)
 
+You need [uv](https://docs.astral.sh/uv/). It installs the right Python for you.
+
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-make install     # pip install -e ".[dev]"
+make install     # uv sync
 make seed        # optional: a dozen demo books
 make serve       # http://127.0.0.1:8002
 ```
 
-Or without `make`: `persephone` (options: `--open` to open it in the browser, `--reload`,
+Or without `make`: `uv run persephone` (options: `--open` to open it in the browser, `--reload`,
 `--host`, `--port`, `--db`).
 
 ### Both on the same computer
@@ -71,15 +72,14 @@ Windows also sees what runs in WSL: if the WSL copy is already running on the sa
 ### Your library
 
 It lives in the `local/` folder inside `persephone/`: updates don't touch it, but
-**deleting the folder deletes your library**. Download a backup from the *Backup*
-page now and then.
+**deleting the folder deletes your library**. *Download everything* on the
+*Backup* page now and then, and keep it somewhere else: it is a zip with the
+database, the covers and the author photos.
 
-Each day you use it, Persephone also copies the database to
-`local/backups/persephone-YYYY-MM-DD.db` when it first starts, and again when it
-closes, and keeps the last 14 days. Leave with the door button or Ctrl+C: closing
-the window instead may leave that day's copy without what you did since the start. The copies don't have the covers or the author photos, and they are on
-the same disk, so they don't replace a backup kept somewhere else. To go back to
-one, close Persephone and put it in place of `local/persephone.db`.
+When it closes, Persephone also saves that zip in `local/backups/`: one a day,
+the last 14 kept. Closing its window instead of using the door button skips it.
+To go back to one, close Persephone and unzip it into `local/`, replacing what
+is there.
 
 The database is `local/persephone.db` (git-ignored). Interactive API docs
 are at <http://127.0.0.1:8002/docs>.
@@ -166,7 +166,7 @@ ISBNs are validated and stored as ISBN-13, so `0-441-17271-7` and
 
 | Command | What it does |
 | --- | --- |
-| `make serve` | Run the app with auto-reload (`python -m persephone.web --help` for host/port/db) |
+| `make serve` | Run the app with auto-reload (`uv run python -m persephone.web --help` for host/port/db) |
 | `make seed` | Add demo books (safe to run twice) |
 | `make covers [FORCE=1]` | Save a local copy of every book cover |
 | `make import` | Import `info/books.yaml` and every `.csv` / `.json` file in `info/` |
@@ -174,15 +174,16 @@ ISBNs are validated and stored as ISBN-13, so `0-441-17271-7` and
 | `make import-data FILE=path` | Restore / merge a backup |
 | `make test` | Run the tests with coverage (the browser tests are skipped until you run `make browsers`) |
 | `make browsers` | Download Chromium and Firefox for the browser tests, once. On a bare Linux they may also need `sudo .venv/bin/playwright install-deps` |
-| `make lint` | Run ruff (`ruff format` is also used for formatting) |
+| `make lint` | Run ruff and apply its fixes |
+| `make format` | Format the code with ruff |
+| `make check` | Lint, format check and tests, without changing files |
 | `make build` | Build the sdist and wheel |
 
-GitHub Actions runs the tests and the linter on Linux and Windows, with Python 3.10 and 3.13
-(`.github/workflows/tests.yml`); the browser tests are skipped there. The `.bat` files are
-checked out with Windows line endings, which `cmd` needs, whatever the system (`.gitattributes`).
+GitHub Actions runs the tests (in the browsers too), the linter and the format check on Linux and
+Windows, with Python 3.10 and 3.13 (`.github/workflows/tests.yml`). The `.bat` files are checked out with Windows line endings, which `cmd` needs, whatever the system (`.gitattributes`).
 
 Every command accepts `--db PATH` when run directly, e.g.
-`python -m persephone.importer info --db /tmp/test.db --owner Ana`.
+`uv run python -m persephone.importer info --db /tmp/test.db --owner Ana`.
 
 ### Importing (`make import`)
 
@@ -271,9 +272,9 @@ replaced, comments included, by a newer version of it; a restored comment gets a
 new number if another one has its own, and so do the quotes of it. Carts work like stories, except
 that the file's active cart is left out while you have one with books. The copies on the file's
 shelves go back to their places, before any others there, and photos replace the ones you have.
-Backups can also be downloaded and restored from the *Backup* page.
-The export keeps each book's cover link but not the image files: copy
-`local/covers/` along with it, or run `make covers` after restoring.
+These files can also be downloaded and restored from the *Backup* page.
+The export keeps each book's cover link but not the image files: run `make covers` after restoring,
+or use the full backup instead, which has them.
 
 ## Configuration
 
@@ -285,7 +286,12 @@ The export keeps each book's cover link but not the image files: copy
 | `PERSEPHONE_OPENLIBRARY` | `1` | `0` disables ISBN lookups and Open Library covers |
 | `PERSEPHONE_COVERS` | `covers/` next to the database | Folder for downloaded covers |
 | `PERSEPHONE_CURRENCY` | `$` | Symbol shown next to prices in the Budget tab |
-| `PERSEPHONE_HOSTS` | none | More host names the app answers to, separated by commas (`*` for any), besides this computer's and its `--host`. Needed to open it from other devices with `--host 0.0.0.0` |
+| `PERSEPHONE_ALLOWED_HOSTS` | – | More host names to answer to, separated by commas (`*` for any) |
+
+Persephone has no login, so it only answers to this computer's own names (`localhost`,
+`127.0.0.1`, `::1`) and its `--host`, and refuses what other web sites ask it for, other than links. To open it
+from another device, with `--host 0.0.0.0`, list the names or addresses you'll use in
+`PERSEPHONE_ALLOWED_HOSTS`: anyone who can reach it can then read and change your library.
 
 The schema is created automatically on start-up, new tables included, and older
 databases are upgraded where needed (for example to make a book's status
@@ -309,7 +315,7 @@ src/persephone/
   schemas.py      Pydantic request/response models and validation
   importer.py     info/ importer (YAML, Goodreads, CSV, JSON)
   userdata.py     JSON backup and restore
-  daily_backup.py the daily copies of the database
+  backup.py       the zip with everything: downloaded, and saved each day on closing
   seed.py         demo data
   openlibrary.py  ISBN lookup
   isbn.py         ISBN-10/13 validation and normalization
@@ -333,7 +339,7 @@ min_rating`, `sort`, `order`, `limit`, `offset`) ·
 `GET /api/carts | /api/carts/active | /api/carts/{id}` · `POST /api/carts/active/items` ·
 `PATCH/DELETE /api/carts/{id}` · `POST /api/carts/{id}/save | buy | edit` ·
 `PATCH/DELETE /api/cart-items/{id}` ·
-`GET /api/covers` · `POST /api/covers/download` · `GET /api/export` · `POST /api/import` ·
+`GET /api/covers` · `POST /api/covers/download` · `GET /api/backup` · `GET /api/export` · `POST /api/import` ·
 `POST /api/import/file?name=books.csv` (the CSV file as the body).
 
 ## Theme
@@ -341,3 +347,7 @@ min_rating`, `sort`, `order`, `limit`, `offset`) ·
 The palette follows classical paintings of Persephone: laurel green, pomegranate
 red and a little gold on parchment, with a deep-green dark mode. All colors are
 CSS custom properties at the top of `src/persephone/static/app.css`.
+
+## License
+
+Persephone is free software under the [GNU General Public License v3.0](LICENSE) or any later version.

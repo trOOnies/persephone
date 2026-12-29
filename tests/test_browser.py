@@ -1,6 +1,7 @@
 """The app in real browsers, against a real server.
 
-They need the browsers themselves (``make browsers``) and are skipped without them.
+They need the browsers themselves (``make browsers``) and are skipped without them, except on
+GitHub Actions, which installs them.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ playwright_api = pytest.importorskip("playwright.sync_api", reason="run `make in
 
 SRC = Path(__file__).parent.parent / "src"
 TIMEOUT_MS = 10_000
+START_SECONDS = 60  # plenty, for a slow machine: the tests go on as soon as it answers
 
 
 class Server:
@@ -46,14 +48,16 @@ class Server:
                 stdout=log,
                 stderr=log,
             )
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + START_SECONDS
         while time.monotonic() < deadline and self.process.poll() is None:
             try:
                 self.api("/health")
                 return
             except OSError:
                 time.sleep(0.1)
-        pytest.fail(f"The server did not start:\n{self.log.read_text()}")
+        code = self.process.poll()
+        state = f"still starting after {START_SECONDS} s" if code is None else f"quit with {code}"
+        pytest.fail(f"The server did not start ({state}):\n{self.log.read_text()}")
 
     def api(self, path: str, body: dict | None = None):
         request = urllib.request.Request(
@@ -86,8 +90,8 @@ def browser(request):
         try:
             browser = getattr(playwright, request.param).launch()
         except playwright_api.Error as exc:
-            if "Executable doesn't exist" not in str(exc):
-                raise
+            if "Executable doesn't exist" not in str(exc) or os.environ.get("CI"):
+                raise  # GitHub Actions installs them: there, a missing one is an error
             pytest.skip(f"{request.param} is not installed: run `make browsers`")
         yield browser
         browser.close()
@@ -224,6 +228,17 @@ def test_changing_pages_quickly(server, page):
     )
     page.wait_for_selector(".book-grid")
     page.wait_for_timeout(500)  # for errors that come late
+
+
+def test_the_skip_link_stays_on_the_page(server, page):
+    page.goto(f"{server.url}/#/help")
+    page.wait_for_selector("#view[data-view=help]")
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.className") == "skip-link"
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.id") == "view"
+    page.wait_for_timeout(200)  # for a route it should not take
+    assert page.url.endswith("#/help") and page.get_attribute("#view", "data-view") == "help"
 
 
 def test_add_import_and_exit(server, page):

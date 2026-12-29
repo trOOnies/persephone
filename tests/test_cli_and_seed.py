@@ -7,7 +7,6 @@ import pytest
 from persephone import config, openlibrary, seed, web
 from persephone.db import open_database, session_scope
 from persephone.schemas import BookCreate
-from persephone.security import LOCAL_HOSTS
 
 
 def test_demo_books_are_valid():
@@ -119,7 +118,7 @@ def test_web_main_without_reload_can_be_stopped_cleanly(monkeypatch):
     server = FakeServer.last
     assert server.should_exit is True
     assert (server.config.host, server.config.port) == ("127.0.0.1", 9001)
-    assert config.get_settings().allowed_hosts == set(LOCAL_HOSTS)
+    assert config.get_settings().allowed_hosts == config.LOCAL_HOSTS
 
     monkeypatch.setattr(FakeServer, "interrupted", True)
     web.main([])  # Ctrl+C is not an error
@@ -130,21 +129,32 @@ def test_web_main_without_reload_can_be_stopped_cleanly(monkeypatch):
         web.main([])
 
 
-def test_web_main_opened_to_the_network_answers_to_known_names(monkeypatch, capsys):
+@pytest.mark.parametrize(
+    ("host", "noted", "extra"),
+    [
+        ("0.0.0.0", True, ()),
+        ("::", True, ()),
+        ("::1", False, ()),  # this computer: nothing more to answer to
+        ("192.168.1.20", False, ("192.168.1.20",)),
+    ],
+)
+def test_web_main_only_answers_to_its_own_names(monkeypatch, capsys, host, noted, extra):
     import uvicorn
 
     monkeypatch.setattr(uvicorn, "Server", FakeServer)
-    web.main(["--host", "192.168.1.5"])
-    assert config.get_settings().allowed_hosts == {*LOCAL_HOSTS, "192.168.1.5"}
-    assert "PERSEPHONE_HOSTS" not in capsys.readouterr().out
-    web.main(["--host", "0.0.0.0"])
-    assert config.get_settings().allowed_hosts == set(LOCAL_HOSTS)
-    assert "PERSEPHONE_HOSTS" in capsys.readouterr().out  # how to open it from other devices
+    web.main(["--host", host])
+    assert (config.ALLOWED_HOSTS_ENV in capsys.readouterr().out) == noted
+    assert config.get_settings().allowed_hosts == (*config.LOCAL_HOSTS, *extra)
 
-    monkeypatch.setenv("PERSEPHONE_HOSTS", "Books.lan, 192.168.1.5")
+
+def test_more_allowed_hosts(monkeypatch, capsys):
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "Server", FakeServer)
+    monkeypatch.setenv(config.ALLOWED_HOSTS_ENV, " Books.lan, 192.168.1.5,")
     web.main(["--host", "0.0.0.0"])
-    assert config.get_settings().allowed_hosts == {*LOCAL_HOSTS, "books.lan", "192.168.1.5"}
-    assert "PERSEPHONE_HOSTS" not in capsys.readouterr().out
+    assert config.ALLOWED_HOSTS_ENV not in capsys.readouterr().out
+    assert config.get_settings().allowed_hosts == (*config.LOCAL_HOSTS, "books.lan", "192.168.1.5")
 
 
 # ------------------------------------------------------------ open library --

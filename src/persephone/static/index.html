@@ -7,7 +7,7 @@
   <script>
     // Apply a pinned theme before the first paint to avoid a flash; no stored value follows the system.
     try {
-      const theme = localStorage.getItem("persephone.theme");
+      const theme = localStorage.getItem("persephone-theme");
       if (theme === "light" || theme === "dark") document.querySelector('meta[name="color-scheme"]').content = theme;
     } catch (_) { /* storage unavailable: follow the system */ }
   </script>

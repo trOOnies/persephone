@@ -92,9 +92,9 @@ def test_the_api_title_is_the_one_looked_for(client):
 def test_already_running(monkeypatch, capsys, opened, tmp_path, flags):
     monkeypatch.setattr(web, "port_owner", lambda host, port: "persephone")
     monkeypatch.setattr(web, "create_app", lambda: pytest.fail("started twice"))
-    web.main(["--port", "8012", *flags])
-    assert "already running at http://127.0.0.1:8012" in capsys.readouterr().out
-    assert opened == (["http://127.0.0.1:8012"] if flags else [])
+    web.main(["--port", "8002", *flags])
+    assert "already running at http://127.0.0.1:8002" in capsys.readouterr().out
+    assert opened == (["http://127.0.0.1:8002"] if flags else [])
     assert list(tmp_path.iterdir()) == []  # a second start creates nothing
 
 

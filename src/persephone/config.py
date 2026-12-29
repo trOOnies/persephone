@@ -14,9 +14,9 @@
     SQLite file (``local/photos``).
 ``PERSEPHONE_CURRENCY``
     Symbol shown next to prices in the Budget tab. Defaults to ``$``.
-``PERSEPHONE_HOSTS``
-    More host names the app answers to, separated by commas (``*`` for any), besides
-    this computer's and the one given with ``--host`` (see ``persephone.security``).
+``PERSEPHONE_ALLOWED_HOSTS``
+    More host names to answer to, separated by commas (``*`` for any), besides
+    this computer's own names and the ``--host`` it is run with.
 """
 
 from __future__ import annotations
@@ -27,11 +27,14 @@ from pathlib import Path
 
 from sqlalchemy.engine import make_url
 
-from persephone.security import LOCAL_HOSTS, allowed_hosts
-
 DEFAULT_DB_PATH = Path("local") / "persephone.db"
 DEFAULT_OWNER = "Me"
 DEFAULT_CURRENCY = "$"
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")  # names that only ever mean this computer
+WILDCARD_BINDS = ("", "0.0.0.0", "::")  # "every address" when bound to: not names to allow
+#: Set by ``persephone.web`` to its --host (the worker of the reloader inherits it).
+HOST_ENV = "PERSEPHONE_HOST"
+ALLOWED_HOSTS_ENV = "PERSEPHONE_ALLOWED_HOSTS"
 
 _FALSY = {"0", "false", "no", "off", ""}
 
@@ -43,11 +46,11 @@ class Settings:
     openlibrary: bool
     currency: str = DEFAULT_CURRENCY
     covers: str | None = None
-    allowed_hosts: frozenset[str] = frozenset(LOCAL_HOSTS)
+    allowed_hosts: tuple[str, ...] = LOCAL_HOSTS
 
     @property
-    def database_path(self) -> Path | None:
-        """The SQLite file, or None for one in memory or another kind of database."""
+    def database_file(self) -> Path | None:
+        """The SQLite file. None if there is none, as with a database in memory."""
         url = make_url(self.database_url)
         if url.get_backend_name() == "sqlite" and url.database not in (None, "", ":memory:"):
             return Path(url.database)
@@ -58,16 +61,26 @@ class Settings:
         """Where downloaded covers live: ``covers`` or next to the SQLite file."""
         if self.covers:
             return Path(self.covers)
-        return (self.database_path or DEFAULT_DB_PATH).parent / "covers"
+        return (self.database_file or DEFAULT_DB_PATH).parent / "covers"
 
     @property
     def photos_dir(self) -> Path:
         """Where author photos live: ``photos`` next to the SQLite file."""
-        return (self.database_path or DEFAULT_DB_PATH).parent / "photos"
+        return (self.database_file or DEFAULT_DB_PATH).parent / "photos"
 
 
 def sqlite_url(path: str | os.PathLike[str]) -> str:
     return f"sqlite:///{Path(path)}"
+
+
+def _allowed_hosts() -> tuple[str, ...]:
+    """The names the app answers to: this computer's, its --host and those you allowed."""
+    hosts = [*LOCAL_HOSTS, *os.environ.get(ALLOWED_HOSTS_ENV, "").split(",")]
+    bound = os.environ.get(HOST_ENV, "").strip("[]")
+    if bound not in WILDCARD_BINDS:
+        hosts.append(bound)
+    names = (host.strip().strip("[]").lower() for host in hosts)
+    return tuple(dict.fromkeys(name for name in names if name))
 
 
 def get_settings() -> Settings:
@@ -84,5 +97,5 @@ def get_settings() -> Settings:
         openlibrary=openlibrary,
         currency=currency,
         covers=covers,
-        allowed_hosts=allowed_hosts(),
+        allowed_hosts=_allowed_hosts(),
     )

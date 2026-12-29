@@ -299,26 +299,16 @@ def test_other_sites_cannot_change_anything(app, client, add_book, site):
     assert client.post("/api/shutdown", headers=headers).status_code == 403
     assert client.delete(f"/api/books/{book['id']}", headers=headers).status_code == 403
     assert calls == []
-    # Links from other sites still open, but not frames or images.
-    link = headers | {"Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
-    assert client.get("/", headers=link).status_code == 200
-    assert client.get("/", headers=link | {"Sec-Fetch-Dest": "iframe"}).status_code == 403
+    # Nor show what is here, like an image or a script would.
+    image = {**headers, "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"}
+    assert client.get("/static/favicon.svg", headers=image).status_code == 403
     assert client.get(f"/api/books/{book['id']}", headers=headers).status_code == 403
-
-
-@pytest.mark.parametrize("header", ["Origin", "Referer"])
-def test_other_sites_are_known_without_fetch_metadata(client, header):
-    """Browsers leave Sec-Fetch-Site out at an address that isn't this computer's."""
-    book = {"title": "A"}
-    other = client.post("/api/books", json=book, headers={header: "https://evil.example"})
-    assert other.status_code == 403
-    own = client.post("/api/books", json=book, headers={header: str(client.base_url)})
-    assert own.status_code == 201
-
-
-def test_no_page_can_show_the_app_in_a_frame(client):
-    for headers in ({}, {"Host": "evil.example"}):
-        assert client.get("/", headers=headers).headers["X-Frame-Options"] == "DENY"
+    # Links from other sites still open, but not in a frame.
+    link = {**headers, "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+    assert client.get("/", headers=link).status_code == 200
+    assert client.get("/", headers={**link, "Sec-Fetch-Dest": "iframe"}).status_code == 403
+    assert client.post("/api/shutdown", headers=link).status_code == 403
+    assert calls == []
 
 
 @pytest.mark.parametrize("site", ["same-origin", "none"])
@@ -327,14 +317,37 @@ def test_the_app_itself_can_change_things(client, site):
     assert response.status_code == 201
 
 
+@pytest.mark.parametrize(
+    "origin", ["https://evil.example", "http://localhost:9000", "null", "http://[::1"]
+)
+def test_changes_without_sec_fetch_need_its_own_origin(app, client, origin):
+    """Browsers leave Sec-Fetch-Site out at an address that isn't this computer's (--host)."""
+    calls = []
+    app.state.shutdown = lambda: calls.append("stop")
+    headers = {"Host": "localhost:8000", "Origin": origin}
+    assert client.post("/api/shutdown", headers=headers).status_code == 403
+    assert client.post("/api/books", json={"title": "A"}, headers=headers).status_code == 403
+    assert calls == []
+    assert client.get("/", headers=headers).status_code == 200
+    own = {"Host": "localhost:8000", "Origin": "http://localhost:8000"}
+    assert client.post("/api/books", json={"title": "A"}, headers=own).status_code == 201
+
+
 def test_only_local_host_names_are_answered(settings, client):
-    assert client.get("/api/health", headers={"Host": "localhost:8000"}).status_code == 200
-    assert client.get("/api/health", headers={"Host": "[::1]:8000"}).status_code == 200
-    refused = client.get("/api/health", headers={"Host": "evil.example"})
-    assert refused.status_code == 400 and "PERSEPHONE_HOSTS" in refused.json()["detail"]
-    anywhere = create_app(replace(settings, allowed_hosts=frozenset({"*"})))
+    for host in ("localhost:8000", "127.0.0.1:8000", "[::1]:8000"):
+        assert client.get("/api/health", headers={"Host": host}).status_code == 200
+    assert client.get("/api/health", headers={"Host": "evil.example"}).status_code == 400
+    anywhere = create_app(replace(settings, allowed_hosts=("*",)))
     with TestClient(anywhere, base_url="http://my-server") as open_client:
         assert open_client.get("/api/health").status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/", "/api/health", "/static/app.js", "/docs", "/nope"])
+@pytest.mark.parametrize("host", ["localhost:8000", "evil.example"])
+def test_no_other_site_can_frame_it(client, path, host):
+    headers = client.get(path, headers={"Host": host}).headers
+    assert headers["X-Frame-Options"] == "DENY"
+    assert headers["Content-Security-Policy"] == "frame-ancestors 'none'"
 
 
 def test_scripts_are_served_as_javascript(client):

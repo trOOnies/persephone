@@ -4221,15 +4221,17 @@ function renderHelp() {
       <section class="help-section panel" id="help-backup">
         <h2>💾 Backups: keep your library safe</h2>
         <ul class="help-list">
-          <li>📤 On the <strong>Backup</strong> tab, press <span class="help-btn">Download JSON</span>
-            to save <mark>your whole library, shelves, carts and stories in one file</mark>. Keep it somewhere safe, like a USB drive or cloud folder.</li>
-          <li>👥 Choose <strong>“Only &lt;name&gt;'s copies”</strong> to give someone just their part of a shared library. Your stories, shelves and carts are not in that file.</li>
-          <li>📥 To restore, drop that file on the <strong>Import</strong> box. Books you already have are updated, nothing is duplicated. A story or a cart is only replaced if the one in the file is newer.</li>
-          <li>🕰️ When it starts and when it closes, Persephone also keeps <strong>a copy of its database</strong> in the <code>backups</code> folder next to it, one for each of the last 14 days you used it.
-            Leave with the door button, as closing the window instead may leave that day's copy without what you did since the start. To go back to one, close Persephone and put it in place of <code>persephone.db</code>.</li>
+          <li>💾 On the <strong>Backup</strong> tab, press <span class="help-btn">Download everything</span>
+            to save <mark>your whole library in one zip</mark>, covers and photos too. Keep it somewhere safe, like a USB drive or cloud folder.</li>
+          <li>📤 <span class="help-btn">Download JSON</span> saves your books, author photos, shelves, carts and stories, without the covers, to add them to another library.
+            Choose <strong>“Only &lt;name&gt;'s copies”</strong> to give someone just their part of a shared library: your stories, shelves and carts are not in that file.</li>
+          <li>📥 To bring in a JSON file, drop it on the <strong>Import</strong> box. Books you already have are updated, nothing is duplicated. A story or a cart is only replaced if the one in the file is newer.</li>
         </ul>
         <p class="help-callout warn">⚠️ <strong>Do this every now and then!</strong> If the computer breaks,
           a recent backup is <mark>the only way to get your library back</mark>.</p>
+        <p class="help-callout">🗓️ When it closes, Persephone also saves <strong>the same zip</strong> in the
+          <span class="code">backups</span> folder of your library: one a day, the last 14. To go back to a zip, close Persephone and unzip it into
+          your library's folder (<span class="code">local</span>), replacing what is there.</p>
         <p class="help-callout">📦 Coming from <strong>Goodreads</strong> or a spreadsheet? Save your books as a
           <strong>CSV file</strong> and drop it on the same <strong>Import</strong> box. On Goodreads it's under
           <em>My Books → Import and export → Export library</em>. Books you already have <mark>keep your changes</mark>.</p>
@@ -4264,8 +4266,14 @@ async function renderBackup() {
     <div class="page-head"><div><h1>Backup</h1><p class="lede">Take your library with you, or bring it back.</p><span class="ornament" aria-hidden="true"></span></div></div>
     <div class="backup-grid">
       <section class="panel">
+        <h2>${icon("download")} Full backup</h2>
+        <p>Download the whole library in one zip, exactly as it is now: everything you wrote, the covers and the author photos.</p>
+        <div><a class="btn btn-primary" href="/api/backup" download>${icon("download")} Download everything</a></div>
+        <p class="hint">Keep it somewhere safe, like a USB drive or a cloud folder. To go back to it, close Persephone and unzip it into its library folder (<span class="code">local</span>), replacing what is there. Persephone also saves one there when it closes, one a day, the last 14, in <span class="code">backups</span>.</p>
+      </section>
+      <section class="panel">
         <h2>${icon("download")} Export</h2>
-        <p>Download everything as a JSON file: books, ratings, favorites, notes, tags, characters, copies, reading days and author photos, plus your shelves, your carts, and your stories with their comments.</p>
+        <p>Download your data as a JSON file, to add to another library or to share: books, ratings, favorites, notes, tags, characters, copies, reading days and author photos, plus your shelves, your carts, and your stories with their comments.</p>
         <div class="field">
           <label for="export-owner">Copies to include</label>
           <select id="export-owner">
@@ -4273,8 +4281,8 @@ async function renderBackup() {
             ${owners.map((o) => `<option value="${esc(o.name)}">Only ${esc(o.name)}'s copies</option>`).join("")}
           </select>
         </div>
-        <div><a class="btn btn-primary" id="export-link" href="/api/export" download>${icon("download")} Download JSON</a></div>
-        <p class="hint">Keep it somewhere safe, like a USB drive or a cloud folder. With only one person's copies, it's meant to be given away, so your stories, shelves and carts are left out.</p>
+        <div><a class="btn btn-secondary" id="export-link" href="/api/export" download>${icon("download")} Download JSON</a></div>
+        <p class="hint">Covers are not in it. With only one person's copies, it's meant to be given away, so your stories, shelves and carts are left out.</p>
       </section>
       <section class="panel">
         <h2>${icon("upload")} Import</h2>
@@ -4292,7 +4300,7 @@ async function renderBackup() {
         <p>Covers are saved on this computer, so they keep working when a shop or Open Library removes the image. New and edited books get theirs automatically.</p>
         <p class="covers-status" aria-live="polite">Checking…</p>
         <div><button type="button" class="btn btn-secondary" id="download-covers">${icon("download")} Download missing covers</button></div>
-        <p class="hint">The files are kept in <span class="code" id="covers-folder">local/covers</span>; back up that folder together with your export.</p>
+        <p class="hint">The files are kept in <span class="code" id="covers-folder">local/covers</span>; the full backup has them, and the export doesn't.</p>
       </section>
     </div>`;
   refreshCoverStatus();
@@ -4383,7 +4391,7 @@ async function importFile(file) {
 
 // ------------------------------------------------------------------- theme --
 
-const THEME_KEY = "persephone.theme";
+const THEME_KEY = "persephone-theme";
 const schemeMeta = document.querySelector('meta[name="color-scheme"]');
 
 function systemTheme() {
@@ -4634,6 +4642,10 @@ characterForm.elements.name.addEventListener("input", syncCharacterMatches);
 bookcaseForm.addEventListener("submit", submitBookcase);
 shelveForm.addEventListener("submit", submitShelve);
 
+$(".skip-link").addEventListener("click", (event) => {
+  event.preventDefault(); // the #hash is the router's: following the link would open a missing page
+  view.focus();
+});
 $("#save-exit").addEventListener("click", saveAndExit);
 $("#theme-toggle").addEventListener("click", toggleTheme);
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", syncThemeButton);
